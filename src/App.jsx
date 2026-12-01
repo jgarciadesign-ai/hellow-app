@@ -3149,7 +3149,7 @@ export default function App() {
   return (
     <div
       data-theme={appTheme}
-      className="min-h-screen w-full bg-[var(--app-outer-bg)] text-[#F1F8F4] font-sans antialiased selection:bg-[var(--accent-primary)]/40 flex flex-col transition-colors duration-500"
+      className="hellow-shell min-h-screen w-full bg-[var(--app-outer-bg)] text-[#F1F8F4] font-sans antialiased selection:bg-[var(--accent-primary)]/40 flex flex-col transition-colors duration-500"
     >
       {/* Dynamic Theme Tokens & Specular Glass Edge Styles */}
       <style>{`
@@ -3618,7 +3618,7 @@ export default function App() {
       `}</style>
 
       {/* Top Desktop Companion / iOS App Bridge Bar */}
-      <header className="w-full px-4 sm:px-8 py-3 flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-[var(--surface-top)]/92 backdrop-blur-xl sticky top-0 z-40">
+      <header className="shrink-0 w-full px-4 sm:px-8 py-3 flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-[var(--surface-top)]/92 backdrop-blur-xl sticky top-0 z-40">
         <div className="flex items-center gap-2.5">
           <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-[var(--accent-secondary)] to-[var(--accent-primary)] flex items-center justify-center text-[var(--accent-cta-text)] font-bold text-sm shadow-sm">
             H
@@ -3675,7 +3675,7 @@ export default function App() {
       </header>
 
       {/* Main Stage with Theme-Aware Ambient Glow */}
-      <main className="flex-1 relative overflow-hidden flex items-center justify-center py-4 sm:py-6 px-3 sm:px-6">
+      <main className="hellow-stage flex-1 relative overflow-hidden flex items-center justify-center py-4 sm:py-6 px-3 sm:px-6">
         <div
           className="pointer-events-none absolute -top-28 left-1/4 w-[460px] h-[460px] rounded-full opacity-35 blur-3xl"
           style={{
@@ -3897,7 +3897,7 @@ export default function App() {
             }
             className={`flex-1 ${
               activeTab === 'radar'
-                ? 'overflow-hidden px-5 -mt-[72px] pt-0 pb-0 flex flex-col'
+                ? `overflow-hidden px-5 -mt-[72px] pt-0 pb-0 flex flex-col ${radarDisplayMode === 'cards' ? 'hellow-radar-cards' : ''}`
                 : activeTab === 'persona'
                 ? 'overflow-y-auto no-scrollbar overscroll-none px-5 -mt-[72px] pt-0 pb-36'
                 : 'overflow-y-auto no-scrollbar px-5 pt-3.5 pb-36 space-y-5'

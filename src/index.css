@@ -103,6 +103,29 @@ body, .font-sans {
   background: var(--phone-gradient);
 }
 
+@media (width < 48rem), (pointer: coarse) and (height < 32rem) {
+  .hellow-shell {
+    /* Keep the menu inside the viewport with mobile browser controls expanded. */
+    height: 100vh;
+    height: 100svh;
+    min-height: 0;
+  }
+
+  .hellow-stage {
+    min-height: 0;
+    overflow: clip;
+    padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  }
+
+  .hellow-stage > .hellow-phone-gradient {
+    max-height: 100%;
+  }
+
+  .hellow-stage .hellow-radar-cards {
+    overflow-y: auto;
+  }
+}
+
 /* ==================== SPECULAR & APPLE LIQUID GLASS SURFACES ==================== */
 .apple-glass {
   position: relative;
