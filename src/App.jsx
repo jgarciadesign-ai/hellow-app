@@ -45,6 +45,8 @@ import {
   ShieldAlert,
   Sparkle
 } from 'lucide-react';
+// "Dawn Logo" by KRNBEATZ, via Pixabay.
+import connectionConfirmationSound from './assets/connection-confirmation.mp3';
 
 // Initial nearby peers around 11 Salem St, Medford, MA 02155
 const INITIAL_PEERS = [
@@ -1215,6 +1217,13 @@ export default function App() {
   const [celebrationStyle, setCelebrationStyle] = useState('confetti');
   const [draftCelebrationStyle, setDraftCelebrationStyle] = useState('confetti');
   const [activeCelebration, setActiveCelebration] = useState(null);
+  const connectionAudioRef = useRef(null);
+
+  useEffect(() => () => {
+    const audio = connectionAudioRef.current;
+    connectionAudioRef.current = null;
+    if (audio) audio.context.close().catch(() => {});
+  }, []);
 
   const [activeTab, setActiveTab] = useState('radar');
   const [personaHeaderVisible, setPersonaHeaderVisible] = useState(true);
@@ -1759,6 +1768,52 @@ export default function App() {
     return ['#6366FF', '#EF1E5A', '#FFFFFF', '#8E90B8', '#A5A6FF', '#FF477E'];
   };
 
+  const prepareConnectionAudio = async () => {
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContext) return null;
+
+    const audio = connectionAudioRef.current ??= {
+      context: new AudioContext(),
+      buffer: null,
+      source: null
+    };
+    const ready = audio.context.state === 'running' ? undefined : audio.context.resume();
+    audio.buffer ??= fetch(connectionConfirmationSound)
+      .then((response) => {
+        if (!response.ok) throw new Error('Could not load the connection sound');
+        return response.arrayBuffer();
+      })
+      .then((bytes) => audio.context.decodeAudioData(bytes))
+      .catch((error) => {
+        audio.buffer = null;
+        throw error;
+      });
+
+    const [buffer] = await Promise.all([audio.buffer, ready]);
+    return { audio, buffer };
+  };
+
+  const playConnectionConfirmation = async () => {
+    try {
+      const prepared = await prepareConnectionAudio();
+      if (!prepared || prepared.audio !== connectionAudioRef.current) return;
+
+      const { audio, buffer } = prepared;
+      const source = audio.context.createBufferSource();
+      source.buffer = buffer;
+      source.connect(audio.context.destination);
+      audio.source?.stop();
+      audio.source = source;
+      source.onended = () => {
+        source.disconnect();
+        if (audio.source === source) audio.source = null;
+      };
+      source.start();
+    } catch {
+      // A blocked or unavailable sound should never interrupt a connection.
+    }
+  };
+
   const playBirthdayPartyHornSound = () => {
     try {
       const AudioCtx =
@@ -1864,7 +1919,11 @@ export default function App() {
   ) => {
     const styleToUse = overrideStyle || celebrationStyle || 'confetti';
     if (styleToUse === 'confetti') {
-      playBirthdayPartyHornSound();
+      if (connectedPeerName) {
+        void playConnectionConfirmation();
+      } else {
+        playBirthdayPartyHornSound();
+      }
     }
     const activeThemeToUse = overrideTheme || appTheme || 'violet-crimson';
     const palette = getThemeCelebrationPalette(activeThemeToUse);
@@ -2258,6 +2317,10 @@ export default function App() {
   };
 
   const handleSendWave = (peer) => {
+    if (celebrationStyle === 'confetti') {
+      // Unlock audio during the button tap for a later NFC or motion confirmation.
+      void prepareConnectionAudio().catch(() => {});
+    }
     setWaveStates((prev) => ({ ...prev, [peer.id]: 'waved' }));
     triggerToast(`Wave sent to ${peer.name}! Tap the tops of your iPhones together or tap Accept.`);
   };
@@ -5923,6 +5986,9 @@ export default function App() {
                   const wasOpen = showQuickConnectSheet;
                   closeAllOverlays();
                   if (!wasOpen) {
+                    if (celebrationStyle === 'confetti') {
+                      void prepareConnectionAudio().catch(() => {});
+                    }
                     setQuickConnectQuery('');
                     setShowQuickConnectSheet(true);
                   }
