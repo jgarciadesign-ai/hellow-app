@@ -47,6 +47,8 @@ import {
 } from 'lucide-react';
 // "Dawn Logo" by KRNBEATZ, via Pixabay.
 import connectionConfirmationSound from './assets/connection-confirmation.mp3';
+// "Quest Complete (1)" by Yodguard, via Pixabay.
+import rewardOpeningSound from './assets/reward-opening.mp3';
 
 // Initial nearby peers around 11 Salem St, Medford, MA 02155
 const INITIAL_PEERS = [
@@ -1217,11 +1219,11 @@ export default function App() {
   const [celebrationStyle, setCelebrationStyle] = useState('confetti');
   const [draftCelebrationStyle, setDraftCelebrationStyle] = useState('confetti');
   const [activeCelebration, setActiveCelebration] = useState(null);
-  const connectionAudioRef = useRef(null);
+  const celebrationAudioRef = useRef(null);
 
   useEffect(() => () => {
-    const audio = connectionAudioRef.current;
-    connectionAudioRef.current = null;
+    const audio = celebrationAudioRef.current;
+    celebrationAudioRef.current = null;
     if (audio) audio.context.close().catch(() => {});
   }, []);
 
@@ -1314,6 +1316,9 @@ export default function App() {
 
   const handleOpenImpactSignalInspect = (drop) => {
     if (!drop || drop.caught) return;
+    if (celebrationStyle === 'confetti') {
+      void prepareCelebrationAudio(rewardOpeningSound).catch(() => {});
+    }
     setInspectedSignalDropId(drop.id);
     setCaughtImpactReward(null);
   };
@@ -1484,7 +1489,7 @@ export default function App() {
         status: 'caught',
         signal: drop.signal
       });
-      triggerConnectionCelebration();
+      triggerCelebration(rewardOpeningSound);
       triggerToast(
         usingFreeOpen
           ? `Opened ${drop.signal.actualBrand}: ${drop.signal.actualTitle}! (${dailySignalOpensLeft - 1}/3 free opens left)`
@@ -1622,6 +1627,9 @@ export default function App() {
       );
       return;
     }
+    if (celebrationStyle === 'confetti') {
+      void prepareCelebrationAudio(rewardOpeningSound).catch(() => {});
+    }
     setGiftBoxOpened(false);
     setActiveGiftDrop(drop);
   };
@@ -1642,7 +1650,7 @@ export default function App() {
       triggerPointsPopup(prize.pointsValue);
     }
 
-    triggerConnectionCelebration();
+    triggerCelebration(rewardOpeningSound);
     triggerToast(`Unlocked ${prize.title}!`);
   };
 
@@ -1768,35 +1776,38 @@ export default function App() {
     return ['#6366FF', '#EF1E5A', '#FFFFFF', '#8E90B8', '#A5A6FF', '#FF477E'];
   };
 
-  const prepareConnectionAudio = async () => {
+  const prepareCelebrationAudio = async (sound) => {
     const AudioContext = window.AudioContext || window.webkitAudioContext;
     if (!AudioContext) return null;
 
-    const audio = connectionAudioRef.current ??= {
+    const audio = celebrationAudioRef.current ??= {
       context: new AudioContext(),
-      buffer: null,
+      buffers: new Map(),
       source: null
     };
     const ready = audio.context.state === 'running' ? undefined : audio.context.resume();
-    audio.buffer ??= fetch(connectionConfirmationSound)
-      .then((response) => {
-        if (!response.ok) throw new Error('Could not load the connection sound');
-        return response.arrayBuffer();
-      })
-      .then((bytes) => audio.context.decodeAudioData(bytes))
-      .catch((error) => {
-        audio.buffer = null;
-        throw error;
-      });
+    if (!audio.buffers.has(sound)) {
+      const loading = fetch(sound)
+        .then((response) => {
+          if (!response.ok) throw new Error('Could not load the celebration sound');
+          return response.arrayBuffer();
+        })
+        .then((bytes) => audio.context.decodeAudioData(bytes))
+        .catch((error) => {
+          audio.buffers.delete(sound);
+          throw error;
+        });
+      audio.buffers.set(sound, loading);
+    }
 
-    const [buffer] = await Promise.all([audio.buffer, ready]);
+    const [buffer] = await Promise.all([audio.buffers.get(sound), ready]);
     return { audio, buffer };
   };
 
-  const playConnectionConfirmation = async () => {
+  const playCelebrationSound = async (sound) => {
     try {
-      const prepared = await prepareConnectionAudio();
-      if (!prepared || prepared.audio !== connectionAudioRef.current) return;
+      const prepared = await prepareCelebrationAudio(sound);
+      if (!prepared || prepared.audio !== celebrationAudioRef.current) return;
 
       const { audio, buffer } = prepared;
       const source = audio.context.createBufferSource();
@@ -1810,123 +1821,16 @@ export default function App() {
       };
       source.start();
     } catch {
-      // A blocked or unavailable sound should never interrupt a connection.
+      // A blocked or unavailable sound should never interrupt the app.
     }
   };
 
-  const playBirthdayPartyHornSound = () => {
-    try {
-      const AudioCtx =
-        typeof window !== 'undefined' &&
-        (window.AudioContext || window.webkitAudioContext);
-      if (!AudioCtx) return;
-
-      const ctx = new AudioCtx();
-      if (ctx.state === 'suspended') {
-        ctx.resume();
-      }
-
-      const now = ctx.currentTime;
-
-      // 1. Confetti Popper Snap / Burst
-      const popBufferSize = Math.floor(ctx.sampleRate * 0.08);
-      const popBuffer = ctx.createBuffer(1, popBufferSize, ctx.sampleRate);
-      const popData = popBuffer.getChannelData(0);
-      for (let i = 0; i < popBufferSize; i++) {
-        popData[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.018));
-      }
-      const popSource = ctx.createBufferSource();
-      popSource.buffer = popBuffer;
-      const popFilter = ctx.createBiquadFilter();
-      popFilter.type = 'bandpass';
-      popFilter.frequency.setValueAtTime(1150, now);
-      const popGain = ctx.createGain();
-      popGain.gain.setValueAtTime(0.32, now);
-      popGain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
-      popSource.connect(popFilter);
-      popFilter.connect(popGain);
-      popGain.connect(ctx.destination);
-      popSource.start(now);
-
-      // 2. Classic Unfurling Birthday Party Horn (Dual Brass-Reed Sawtooths + Pitch Swoop)
-      const hornDuration = 0.78;
-      const reedOsc1 = ctx.createOscillator();
-      const reedOsc2 = ctx.createOscillator();
-      const vibratoOsc = ctx.createOscillator();
-      const vibratoGain = ctx.createGain();
-      const hornFilter = ctx.createBiquadFilter();
-      const hornGain = ctx.createGain();
-
-      reedOsc1.type = 'sawtooth';
-      reedOsc2.type = 'square';
-
-      // Cheerful party horn pitch envelope: playful scoop up -> celebratory hold -> flick up at end
-      reedOsc1.frequency.setValueAtTime(310, now + 0.03);
-      reedOsc1.frequency.exponentialRampToValueAtTime(523.25, now + 0.14); // C5
-      reedOsc1.frequency.setValueAtTime(523.25, now + 0.56);
-      reedOsc1.frequency.exponentialRampToValueAtTime(659.25, now + hornDuration); // E5 flick
-
-      reedOsc2.frequency.setValueAtTime(313, now + 0.03);
-      reedOsc2.frequency.exponentialRampToValueAtTime(526.5, now + 0.14);
-      reedOsc2.frequency.setValueAtTime(526.5, now + 0.56);
-      reedOsc2.frequency.exponentialRampToValueAtTime(663.0, now + hornDuration);
-
-      // Reed flutter / buzz modulation
-      vibratoOsc.type = 'sine';
-      vibratoOsc.frequency.setValueAtTime(34, now + 0.03);
-      vibratoGain.gain.setValueAtTime(14, now + 0.03);
-      vibratoOsc.connect(vibratoGain);
-      vibratoGain.connect(reedOsc1.frequency);
-      vibratoGain.connect(reedOsc2.frequency);
-
-      // Resonant horn bell filter
-      hornFilter.type = 'bandpass';
-      hornFilter.frequency.setValueAtTime(980, now + 0.03);
-      hornFilter.frequency.exponentialRampToValueAtTime(1650, now + 0.18);
-      hornFilter.Q.setValueAtTime(2.6, now + 0.03);
-
-      // Crisp attack and natural release
-      hornGain.gain.setValueAtTime(0.0001, now);
-      hornGain.gain.linearRampToValueAtTime(0.24, now + 0.07);
-      hornGain.gain.setValueAtTime(0.21, now + 0.58);
-      hornGain.gain.exponentialRampToValueAtTime(0.0001, now + hornDuration + 0.05);
-
-      reedOsc1.connect(hornFilter);
-      reedOsc2.connect(hornFilter);
-      hornFilter.connect(hornGain);
-      hornGain.connect(ctx.destination);
-
-      reedOsc1.start(now + 0.03);
-      reedOsc2.start(now + 0.03);
-      vibratoOsc.start(now + 0.03);
-
-      reedOsc1.stop(now + hornDuration + 0.06);
-      reedOsc2.stop(now + hornDuration + 0.06);
-      vibratoOsc.stop(now + hornDuration + 0.06);
-
-      setTimeout(() => {
-        ctx.close().catch(() => {});
-      }, 1100);
-    } catch {
-      // Ignore if audio playback is restricted before user gesture
-    }
-  };
-
-  const triggerConnectionCelebration = (
-    overrideStyle,
-    overrideTheme,
-    connectedPeerName = null
-  ) => {
-    const styleToUse = overrideStyle || celebrationStyle || 'confetti';
+  const triggerCelebration = (sound, connectedPeerName = null) => {
+    const styleToUse = celebrationStyle || 'confetti';
     if (styleToUse === 'confetti') {
-      if (connectedPeerName) {
-        void playConnectionConfirmation();
-      } else {
-        playBirthdayPartyHornSound();
-      }
+      void playCelebrationSound(sound);
     }
-    const activeThemeToUse = overrideTheme || appTheme || 'violet-crimson';
-    const palette = getThemeCelebrationPalette(activeThemeToUse);
+    const palette = getThemeCelebrationPalette(appTheme);
 
     const particles = Array.from({ length: 32 }).map(
       (_, idx) => {
@@ -1955,7 +1859,7 @@ export default function App() {
     setActiveCelebration({
       id: burstId,
       style: styleToUse,
-      theme: activeThemeToUse,
+      theme: appTheme,
       peerName: connectedPeerName,
       particles
     });
@@ -2319,7 +2223,7 @@ export default function App() {
   const handleSendWave = (peer) => {
     if (celebrationStyle === 'confetti') {
       // Unlock audio during the button tap for a later NFC or motion confirmation.
-      void prepareConnectionAudio().catch(() => {});
+      void prepareCelebrationAudio(connectionConfirmationSound).catch(() => {});
     }
     setWaveStates((prev) => ({ ...prev, [peer.id]: 'waved' }));
     triggerToast(`Wave sent to ${peer.name}! Tap the tops of your iPhones together or tap Accept.`);
@@ -2420,7 +2324,7 @@ export default function App() {
     });
     setPoints((p) => p + 50);
     setUserConnectionsCount((c) => c + 1);
-    triggerConnectionCelebration(null, null, peer.name);
+    triggerCelebration(connectionConfirmationSound, peer.name);
     const celebrationLabelMap = {
       confetti: 'Confetti',
       sparkles: 'Sparkles',
@@ -2454,7 +2358,7 @@ export default function App() {
           }
         : prev
     );
-    triggerConnectionCelebration(null, null, peer.name);
+    triggerCelebration(connectionConfirmationSound, peer.name);
     const celebrationLabelMap = {
       confetti: 'Confetti',
       sparkles: 'Sparkles',
@@ -5987,7 +5891,7 @@ export default function App() {
                   closeAllOverlays();
                   if (!wasOpen) {
                     if (celebrationStyle === 'confetti') {
-                      void prepareConnectionAudio().catch(() => {});
+                      void prepareCelebrationAudio(connectionConfirmationSound).catch(() => {});
                     }
                     setQuickConnectQuery('');
                     setShowQuickConnectSheet(true);
