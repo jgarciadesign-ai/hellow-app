@@ -1,15 +1,11 @@
-# HELLOW v1.1 — local prototype foundation
+# HELLOW v1.1 development preview
 
-Original App.jsx and CSS are preserved. This package adds the missing Vite entry point, React mounting, Tailwind plugin configuration, environment template and a separate fail-closed database security migration.
+Run `npm ci` and `npm run dev` to start Vite locally. Use `npm run build` to check compilation.
 
-## Run on your Mac
-1. Unzip the folder and open Terminal in it.
-2. Run `npm install`, then `npm run dev`.
-3. Open the local URL printed by Vite. Run `npm run build` to check production compilation.
+The app at `/` remains the approved prototype. The `/auth` preview handles Supabase registration, email confirmation, sign-in and sign-out, and reads the signed-in user's profile and starting points. To enable it, set only `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. In Cloudflare Pages, use the Preview environment associated with the development branch. Keep database passwords and server credentials outside Vite and Cloudflare Pages.
 
-## Status and limitations
-- Dependency installation was attempted but the npm registry was unreachable in the preparation environment. Build and browser behavior are unverified.
-- This is still a prototype: App.jsx contains simulated rewards, movement and conversation interactions. It does not connect to Supabase. Do not treat its points or GPS unlocks as verified.
-- The original SQL is retained for reference. In a fresh test Supabase project, apply it and immediately apply `supabase/01_security_baseline.sql` before allowing client access. The migration is untested against a running database and deliberately disables unsafe RPCs and private-field access; it is not a complete backend. Do not deploy to production.
-- Next: authentication/profile creation, consent-based radar with coarse location and expiry, mutual QR confirmation, server-authoritative idempotent point awards, and partner redemption verification. GPS alone cannot prove five-foot proximity; native NFC/UWB requires separate compatibility testing.
-- The original LAUNCH_GUIDE.md is historical; follow this file instead.
+Use the timestamped migration in `supabase/migrations` for a fresh HELLOW development project. Run it atomically. `database_schema.sql`, `supabase/01_security_baseline.sql`, and `LAUNCH_GUIDE.md` are historical exports. The assertions in `supabase/tests/security.sql` run as the database owner and roll back the synthetic users and data.
+
+The Auth trigger provisions private profiles with zero points and radar off. Enable email confirmation and allow only the exact development preview callback URL. Supabase's default mail service is for limited testing with authorized recipients. Wider registration testing needs a configured mail provider.
+
+GPS may update the prototype map locally. Peer discovery, waves, QR or NFC/UWB handshakes, conversations and sharing, live points, partner rewards and redemption, event listings and RSVPs are prototype behavior. The development database keeps exact location and reward data off the browser API.
