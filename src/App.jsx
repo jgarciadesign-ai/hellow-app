@@ -30,6 +30,8 @@ import {
   Settings,
   Clock,
   Compass,
+  CalendarDays,
+  Wallet,
   Plus,
   Search,
   Cast,
@@ -50,296 +52,19 @@ import connectionConfirmationSound from './assets/connection-confirmation.mp3';
 // "Quest Complete (1)" by Yodguard, via Pixabay.
 import rewardOpeningSound from './assets/reward-opening.mp3';
 
-// Initial nearby peers around 11 Salem St, Medford, MA 02155
-const INITIAL_PEERS = [
-  {
-    id: 'elena',
-    username: 'elena.writes',
-    name: 'Elena',
-    connectionsCount: 248,
-    distanceFt: 12,
-    distanceLabel: '12 ft away',
-    walkMinutes: 1,
-    venueSpot: 'Ground-floor espresso bar • 11 Salem St',
-    walkDirection: 'Right inside the lobby cafe counter',
-    mapCoord: { x: 52.5, y: 47.5 },
-    matchScore: 96,
-    photo:
-      'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=900&q=85',
-    sharedTags: ['Indie Publishing', 'Specialty Coffee', 'Analog Synths'],
-    commonGround: [
-      'Both of you write long-form essays & creative notes on Substack',
-      'Shared obsession with specialty pour-over coffee spots around Medford Sq',
-      'Both love analog synth textures & world-building storytelling'
-    ],
-    icebreakers: [
-      {
-        platform: 'Substack',
-        topic: 'Indie Publishing',
-        prompt: 'Just sent my debut sci-fi novella to final print proofs this morning!',
-        opener: 'Congrats on finishing your novella—what is the premise about?',
-        media: {
-          type: 'image',
-          url: 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=900&q=80',
-          caption: 'Final galley proofs & cover typography test before sending to the press.',
-          timestamp: 'Posted 2h ago on Substack'
-        }
-      },
-      {
-        platform: 'Instagram',
-        topic: 'Specialty Coffee',
-        prompt: 'Testing single-origin Ethiopian pour-overs around Medford Square.',
-        opener: 'Have you found the best pour-over in Medford Square yet?',
-        media: {
-          type: 'image',
-          url: 'https://images.unsplash.com/photo-1495474472287-4d71bcdd2085?auto=format&fit=crop&w=900&q=80',
-          caption: 'Morning washed Yirgacheffe dial-in by the window.',
-          timestamp: 'Posted yesterday on Instagram'
-        }
-      }
-    ]
-  },
-  {
-    id: 'marcus',
-    username: 'marcus.reels',
-    name: 'Marcus',
-    connectionsCount: 682,
-    distanceFt: 95,
-    distanceLabel: '95 ft away',
-    walkMinutes: 1,
-    venueSpot: 'Medford Square Plaza • Outside 11 Salem St',
-    walkDirection: 'Step out onto Salem St & head west toward Main St',
-    mapCoord: { x: 42, y: 53 },
-    matchScore: 91,
-    photo:
-      'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=900&q=85',
-    sharedTags: ['Documentary Film', 'A24 Cinema', 'Street Photography'],
-    commonGround: [
-      'Both direct & produce independent films and obsess over sound design',
-      'Mutual love for A24 cinema, 70s thrillers & visual moodboards on Pinterest',
-      'Both shoot street photography and scout architectural locations around Boston'
-    ],
-    icebreakers: [
-      {
-        platform: 'IMDb / X',
-        topic: 'Documentary Film',
-        prompt: 'Sound-mixing an independent documentary short before festival deadlines.',
-        opener: 'Saw you are finishing a doc short—what story are you telling?',
-        media: {
-          type: 'video',
-          poster:
-            'https://images.unsplash.com/photo-1598488035139-bdbb2231ce04?auto=format&fit=crop&w=900&q=80',
-          videoUrl: 'https://assets.mixkit.co/videos/preview/mixkit-hands-of-a-sound-engineer-working-on-a-mixing-console-43554-large.mp4',
-          duration: '0:14',
-          caption: 'Late-night 5.1 surround mix pass on the final festival cut.',
-          timestamp: 'Clip shared 4h ago on X'
-        }
-      },
-      {
-        platform: 'Pinterest',
-        topic: 'Visual Moodboards',
-        prompt: 'Collecting 1970s architectural brutalism & neon rain aesthetics.',
-        opener: 'Are you scouting locations in Boston for your next shoot?',
-        media: {
-          type: 'image',
-          url: 'https://images.unsplash.com/photo-1518005020951-eccb494ad742?auto=format&fit=crop&w=900&q=80',
-          caption: 'Concrete geometry & overcast light study board.',
-          timestamp: 'Pinned 1d ago on Pinterest'
-        }
-      }
-    ]
-  },
-  {
-    id: 'sora',
-    username: 'sora.spatial',
-    name: 'Sora',
-    connectionsCount: 412,
-    distanceFt: 380,
-    distanceLabel: '380 ft away',
-    walkMinutes: 2,
-    venueSpot: 'Chevalier Theatre • 30 Forest St',
-    walkDirection: 'Head north across Salem St onto Forest St (2 min walk)',
-    mapCoord: { x: 47, y: 24 },
-    matchScore: 88,
-    photo:
-      'https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&w=900&q=85',
-    sharedTags: ['Product Design', 'Ceramics', 'Trail Running'],
-    commonGround: [
-      'Both prototype calm, tactile spatial UI & refractive glass interfaces',
-      'Both share visual craft & material studies across Instagram and Pinterest',
-      'Great match to swap local coffee & creative studio recommendations'
-    ],
-    icebreakers: [
-      {
-        platform: 'Instagram',
-        topic: 'Ceramics',
-        prompt: 'Pulled my first speckled stoneware matcha bowls out of the kiln.',
-        opener: 'Your stoneware bowls look awesome—how long have you been throwing?',
-        media: {
-          type: 'video',
-          poster:
-            'https://images.unsplash.com/photo-1565193566173-7a0ee3dbe261?auto=format&fit=crop&w=900&q=80',
-          videoUrl: 'https://assets.mixkit.co/videos/preview/mixkit-potter-shaping-clay-on-a-pottery-wheel-42874-large.mp4',
-          duration: '0:11',
-          caption: 'Trimming foot rings on a fresh batch of speckled stoneware.',
-          timestamp: 'Reel posted 5h ago on Instagram'
-        }
-      },
-      {
-        platform: 'LinkedIn',
-        topic: 'Spatial UI',
-        prompt: 'Prototyping tactile glass interfaces for ambient computing.',
-        opener: 'What spatial design tools are you enjoying most right now?',
-        media: {
-          type: 'image',
-          url: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=900&q=80',
-          caption: 'Refractive frosted glass depth experiments for spatial HUDs.',
-          timestamp: 'Shared 3d ago on LinkedIn'
-        }
-      }
-    ]
-  },
-  {
-    id: 'devon',
-    username: 'devon.records',
-    name: 'Devon',
-    connectionsCount: 1085,
-    distanceFt: 1450,
-    distanceLabel: '0.3 mi away',
-    walkMinutes: 6,
-    venueSpot: 'Mystic Riverfront Park • Riverside Ave',
-    walkDirection: 'Follow Riverside Ave east toward the Mystic River boardwalk',
-    mapCoord: { x: 79, y: 69 },
-    matchScore: 84,
-    photo:
-      'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=900&q=85',
-    sharedTags: ['Vinyl Collecting', 'Jazz Fusion', 'Architecture'],
-    commonGround: [
-      'Both collect analog vinyl pressings & appreciate warm tape-driven soundtracks',
-      'Shared interest in mid-century & brutalist architecture on Pinterest',
-      'Both active on X / Twitter sharing music & film discoveries'
-    ],
-    icebreakers: [
-      {
-        platform: 'X / Twitter',
-        topic: 'Vinyl Digging',
-        prompt: 'Found an original 1974 Japanese pressing of Head Hunters in Harvard Sq.',
-        opener: 'No way you found a 74 Japanese pressing—how does it sound?',
-        media: {
-          type: 'image',
-          url: 'https://images.unsplash.com/photo-1603048588665-791ca8aea617?auto=format&fit=crop&w=900&q=80',
-          caption: 'Mint obi strip intact—straight onto the turntable tonight.',
-          timestamp: 'Posted 6h ago on X'
-        }
-      }
-    ]
-  },
-  {
-    id: 'nina',
-    username: 'nina.botanica',
-    name: 'Nina',
-    connectionsCount: 156,
-    distanceFt: 2400,
-    distanceLabel: '0.45 mi away',
-    walkMinutes: 9,
-    venueSpot: 'High Street Artisans • West Medford Border',
-    walkDirection: 'Head west along High St past Winthrop Square (9 min walk)',
-    mapCoord: { x: 14, y: 38 },
-    matchScore: 86,
-    photo:
-      'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&w=900&q=85',
-    sharedTags: ['Botanical Design', 'Film Photography', 'Matcha'],
-    commonGround: [
-      'Both shoot 35mm film photography & share natural-light frames on Instagram',
-      'Shared appreciation for warm, tactile studio spaces & slow-living craft',
-      'Both love discovering neighborhood espresso & matcha bars'
-    ],
-    icebreakers: [
-      {
-        platform: 'Instagram',
-        topic: 'Botanical Design',
-        prompt: 'Curating sculptural indoor olive trees & moss terrariums for studios.',
-        opener: 'Your studio terrariums look incredible—where do you source your moss?',
-        media: {
-          type: 'image',
-          url: 'https://images.unsplash.com/photo-1459411552884-841db9b3cc2a?auto=format&fit=crop&w=900&q=80',
-          caption: 'Morning misting in the High St plant studio.',
-          timestamp: 'Posted 3h ago on Instagram'
-        }
-      }
-    ]
-  },
-  {
-    id: 'theo',
-    username: 'theo.roasts',
-    name: 'Theo',
-    connectionsCount: 530,
-    distanceFt: 3400,
-    distanceLabel: '0.65 mi away',
-    walkMinutes: 13,
-    venueSpot: 'Fells Way Roastery • North Medford',
-    walkDirection: 'Head north up Governors Ave toward Middlesex Fells (13 min walk)',
-    mapCoord: { x: 64, y: 12 },
-    matchScore: 83,
-    photo:
-      'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&w=900&q=85',
-    sharedTags: ['Small-Batch Roasting', 'Bouldering', 'Industrial Design'],
-    commonGround: [
-      'Both publish behind-the-scenes craft & process notes on Substack',
-      'Shared love for single-origin coffee dialing & minimalist industrial design',
-      'Easy conversation starter on local roasteries & creative projects'
-    ],
-    icebreakers: [
-      {
-        platform: 'Substack',
-        topic: 'Small-Batch Roasting',
-        prompt: 'Profiling a honey-processed Costa Rican micro-lot on a 5kg drum roaster.',
-        opener: 'Have you dialed in the Costa Rican honey roast yet?',
-        media: {
-          type: 'image',
-          url: 'https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?auto=format&fit=crop&w=900&q=80',
-          caption: 'First crack temperature curve looking super clean today.',
-          timestamp: 'Posted 1d ago on Substack'
-        }
-      }
-    ]
-  },
-  {
-    id: 'claire',
-    username: 'claire.arch',
-    name: 'Claire',
-    connectionsCount: 845,
-    distanceFt: 4600,
-    distanceLabel: '0.85 mi away',
-    walkMinutes: 17,
-    venueSpot: 'Cradock Bridge Lock • South Mystic Trail',
-    walkDirection: 'Cross Main St bridge south onto Mystic Valley Pkwy (17 min walk)',
-    mapCoord: { x: 28, y: 84 },
-    matchScore: 89,
-    photo:
-      'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=900&q=85',
-    sharedTags: ['Urban Architecture', 'Cycling', 'Architectural Sketching'],
-    commonGround: [
-      'Both curate architectural lighting & historic brick textures on Pinterest',
-      'Shared eye for framing bridges, rivers & urban cinema locations',
-      'Great walking-route companion along the Mystic River trail'
-    ],
-    icebreakers: [
-      {
-        platform: 'Pinterest',
-        topic: 'Urban Architecture',
-        prompt: 'Sketching historic brick mill conversions along the Mystic River.',
-        opener: 'Which bridge along the Mystic has your favorite sightline?',
-        media: {
-          type: 'image',
-          url: 'https://images.unsplash.com/photo-1513694203232-719a280e022f?auto=format&fit=crop&w=900&q=80',
-          caption: 'Ink & watercolor elevation study by Cradock Lock.',
-          timestamp: 'Pinned 5h ago on Pinterest'
-        }
-      }
-    ]
-  }
-];
+const NEARBY_PEERS = [];
+const DEFAULT_AVATAR_CROP = { zoom: 1.05, x: 50, y: 18 };
+
+function ProfileImage({ src, alt, className, style }) {
+  if (src) return <img src={src} alt={alt} className={className} style={style} />;
+  return (
+    <div className={className + ' bg-[var(--surface-mid)]'} aria-hidden="true">
+      <div className="grid h-full place-items-center">
+        <User className="h-1/3 w-1/3 text-[var(--accent-secondary)]" />
+      </div>
+    </div>
+  );
+}
 
 const MYSTERY_MAP_REWARD_POOL = [
   {
@@ -882,10 +607,10 @@ const LOCAL_EVENTS_FEED = [
 ];
 
 const SOCIAL_PLATFORMS = [
-  { id: 'instagram', name: 'Instagram', connected: true, handle: '@jordan.creates' },
-  { id: 'twitter', name: 'X / Twitter', connected: true, handle: '@jordan_builds' },
-  { id: 'substack', name: 'Substack', connected: true, handle: 'Notes on Craft' },
-  { id: 'pinterest', name: 'Pinterest', connected: true, handle: 'jordanboards' },
+  { id: 'instagram', name: 'Instagram', connected: false, handle: '' },
+  { id: 'twitter', name: 'X / Twitter', connected: false, handle: '' },
+  { id: 'substack', name: 'Substack', connected: false, handle: '' },
+  { id: 'pinterest', name: 'Pinterest', connected: false, handle: '' },
   { id: 'linkedin', name: 'LinkedIn', connected: false, handle: '' },
   { id: 'facebook', name: 'Facebook', connected: false, handle: '' },
   { id: 'threads', name: 'Threads', connected: false, handle: '' },
@@ -1210,14 +935,14 @@ function parseVideoAttachment(rawUrl) {
   };
 }
 
-export default function App() {
+export default function App({ profile, onSaveProfile, onSignOut, signingOut }) {
   const [previewMode, setPreviewMode] = useState('mobile');
   const [showIosModal, setShowIosModal] = useState(false);
 
-  const [appTheme, setAppTheme] = useState('violet-crimson');
-  const [draftAppTheme, setDraftAppTheme] = useState('violet-crimson');
-  const [celebrationStyle, setCelebrationStyle] = useState('confetti');
-  const [draftCelebrationStyle, setDraftCelebrationStyle] = useState('confetti');
+  const [appTheme, setAppTheme] = useState(profile.app_theme || 'violet-crimson');
+  const [draftAppTheme, setDraftAppTheme] = useState(profile.app_theme || 'violet-crimson');
+  const [celebrationStyle, setCelebrationStyle] = useState(profile.celebration_style || 'confetti');
+  const [draftCelebrationStyle, setDraftCelebrationStyle] = useState(profile.celebration_style || 'confetti');
   const [activeCelebration, setActiveCelebration] = useState(null);
   const celebrationAudioRef = useRef(null);
 
@@ -1230,7 +955,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState('radar');
   const [personaHeaderVisible, setPersonaHeaderVisible] = useState(true);
 
-  const [radarActive, setRadarActive] = useState(true);
+  const [radarActive, setRadarActive] = useState(false);
   const [radarDisplayMode, setRadarDisplayMode] = useState('map');
   const [carouselIndex, setCarouselIndex] = useState(0);
   const [carouselTouchStartX, setCarouselTouchStartX] = useState(null);
@@ -1241,15 +966,15 @@ export default function App() {
   const pinchStartDistRef = useRef(null);
   const pinchStartZoomRef = useRef(1.25);
 
-  const [peers] = useState(INITIAL_PEERS);
+  const peers = NEARBY_PEERS;
   const [selectedPeer, setSelectedPeer] = useState(null);
-  const [focusedMapPeerId, setFocusedMapPeerId] = useState('elena');
+  const [focusedMapPeerId, setFocusedMapPeerId] = useState(null);
   const [hoveredMapPeerId, setHoveredMapPeerId] = useState(null);
-  const [waveStates, setWaveStates] = useState({ elena: 'confirmed' });
-  const [conversationSeconds, setConversationSeconds] = useState({ elena: 0 });
+  const [waveStates, setWaveStates] = useState({});
+  const [conversationSeconds, setConversationSeconds] = useState({});
   const [conversationSession, setConversationSession] = useState({
     mode: 'single',
-    initiatorName: 'Jordan',
+    initiatorName: profile.display_name,
     sharedSeconds: 0
   });
   const [pendingConnectPeer, setPendingConnectPeer] = useState(null);
@@ -1291,24 +1016,7 @@ export default function App() {
   const [dailyAreaScansLeft, setDailyAreaScansLeft] = useState(1);
   const [dailySignalOpensLeft, setDailySignalOpensLeft] = useState(3);
   const [caughtImpactReward, setCaughtImpactReward] = useState(null);
-  const [openedImpactRewards, setOpenedImpactRewards] = useState([
-    {
-      id: 'opened-seed-1',
-      openedAt: 'Opened today',
-      promoId: 'imp-promo-901',
-      category: 'Food & Drink',
-      rarity: 'Rare',
-      discountPct: 50,
-      fuzzyValueBand: '$5–$10 value',
-      redemptionType: 'In-Store Visit',
-      brandTier: 'National Chain',
-      actualBrand: "Dunkin'",
-      actualTitle: 'Free Signature Latte + Hash Browns',
-      actualSubtitle: 'Impact.com Partner Deal • Salem St & Medford Sq',
-      code: 'DD-IMP-50',
-      emoji: '☕'
-    }
-  ]);
+  const [openedImpactRewards, setOpenedImpactRewards] = useState([]);
   const [foundRarityFilter, setFoundRarityFilter] = useState('All');
 
   const inspectedSignalDrop =
@@ -1334,7 +1042,7 @@ export default function App() {
 
   // Real-time Hardware GPS Geolocation Watcher (Updates beacon distances in feet as you physically walk)
   useEffect(() => {
-    if (typeof navigator === 'undefined' || !('geolocation' in navigator)) return;
+    if (!radarActive || !('geolocation' in navigator)) return;
 
     const toRad = (deg) => (deg * Math.PI) / 180;
     const calcFeetBetweenCoords = (lat1, lng1, lat2, lng2) => {
@@ -1402,7 +1110,7 @@ export default function App() {
     );
 
     return () => navigator.geolocation.clearWatch(watchId);
-  }, []);
+  }, [radarActive]);
 
   // Dev-only GPS Movement Stepper (Simulates physically walking toward a beacon when indoors/on desktop)
   const handleSimulateGpsStepTowardDrop = (drop) => {
@@ -1914,30 +1622,27 @@ export default function App() {
 
   const [activeMediaLightbox, setActiveMediaLightbox] = useState(null);
 
-  const [username] = useState('NIHTE');
-  const [displayName, setDisplayName] = useState('Jordan');
-  const [profession, setProfession] = useState('Film Producer & Director');
-  const [contactPhone, setContactPhone] = useState('(617) 555-0194');
-  const [contactWorkEmail, setContactWorkEmail] = useState('jordan@nihtestudio.com');
-  const [contactAddress, setContactAddress] = useState('11 Salem St, Medford, MA 02155');
-  const [userConnectionsCount, setUserConnectionsCount] = useState(142);
+  const username = profile.username;
+  const [displayName, setDisplayName] = useState(profile.display_name);
+  const [profession, setProfession] = useState(profile.profession || '');
+  const [contactPhone, setContactPhone] = useState('');
+  const [contactWorkEmail, setContactWorkEmail] = useState('');
+  const [contactAddress, setContactAddress] = useState('');
+  const [userConnectionsCount, setUserConnectionsCount] = useState(profile.connections_count);
   const [showEditProfileModal, setShowEditProfileModal] = useState(false);
-  const [draftDisplayName, setDraftDisplayName] = useState('Jordan');
-  const [draftProfession, setDraftProfession] = useState('Film Producer & Director');
-  const [draftContactPhone, setDraftContactPhone] = useState('(617) 555-0194');
-  const [draftContactWorkEmail, setDraftContactWorkEmail] = useState('jordan@nihtestudio.com');
-  const [draftContactAddress, setDraftContactAddress] = useState('11 Salem St, Medford, MA 02155');
+  const [draftDisplayName, setDraftDisplayName] = useState(profile.display_name);
+  const [draftProfession, setDraftProfession] = useState(profile.profession || '');
+  const [draftContactPhone, setDraftContactPhone] = useState('');
+  const [draftContactWorkEmail, setDraftContactWorkEmail] = useState('');
+  const [draftContactAddress, setDraftContactAddress] = useState('');
   const [showAddIcebreakerModal, setShowAddIcebreakerModal] = useState(false);
   const [showShareContactModal, setShowShareContactModal] = useState(false);
 
   const [profilePhoto, setProfilePhoto] = useState(
-    'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?auto=format&fit=crop&w=900&q=85'
+    profile.avatar_url
   );
-  const [photoCrop, setPhotoCrop] = useState({ zoom: 1.05, x: 50, y: 18 });
-  const [photoFaceCheck, setPhotoFaceCheck] = useState({
-    status: 'solo',
-    message: 'Solo face detected — easy for people nearby to recognize you.'
-  });
+  const [photoCrop, setPhotoCrop] = useState(profile.avatar_crop || DEFAULT_AVATAR_CROP);
+  const [photoFaceCheck, setPhotoFaceCheck] = useState(null);
   const [showCropModal, setShowCropModal] = useState(false);
   const [cropTarget, setCropTarget] = useState('profile');
   const [customImageCrop, setCustomImageCrop] = useState({ zoom: 1.0, x: 50, y: 50 });
@@ -1949,7 +1654,6 @@ export default function App() {
   const [platforms, setPlatforms] = useState(SOCIAL_PLATFORMS);
   const [platformPrompt, setPlatformPrompt] = useState(null);
   const [platformHandleInput, setPlatformHandleInput] = useState('');
-  const [platformPasswordInput, setPlatformPasswordInput] = useState('');
   const [customIcebreakerTitle, setCustomIcebreakerTitle] = useState('');
   const [customMilestone, setCustomMilestone] = useState('');
   const [customMediaType, setCustomMediaType] = useState('none');
@@ -1959,52 +1663,9 @@ export default function App() {
   const customMediaInputRef = useRef(null);
   const [socialPoolCursor, setSocialPoolCursor] = useState(0);
   const [isGenerating, setIsGenerating] = useState(false);
-  const [myCards, setMyCards] = useState([
-    {
-      id: 'c1',
-      source: 'Instagram + Pinterest',
-      title: 'Minimalist Glass UI & Product Craft',
-      prompt: 'Ask me about: Designing calm, tactile interfaces that bring people together IRL.',
-      active: true,
-      isCustom: false,
-      media: {
-        type: 'image',
-        url: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=900&q=80',
-        caption: 'Latest refractive glass exploration from my studio board.',
-        timestamp: 'Synced from Pinterest'
-      }
-    },
-    {
-      id: 'c2',
-      source: 'Substack',
-      title: 'Neighborhood Coffee & Film Walks',
-      prompt: 'Always down to swap book recommendations or discover a great espresso spot.',
-      active: true,
-      isCustom: false,
-      media: {
-        type: 'image',
-        url: 'https://images.unsplash.com/photo-1509042239860-f550ce710b93?auto=format&fit=crop&w=900&q=80',
-        caption: 'Sunday morning espresso & notebook notes.',
-        timestamp: 'Synced from Instagram'
-      }
-    },
-    {
-      id: 'c3',
-      source: 'X / Twitter',
-      title: 'Ambient Synth & Film Score Notes',
-      prompt: 'Ask me about: Layering analog tape loops with modern spatial sound design.',
-      active: true,
-      isCustom: false,
-      media: {
-        type: 'image',
-        url: 'https://images.unsplash.com/photo-1598488035139-bdbb2231ce04?auto=format&fit=crop&w=900&q=80',
-        caption: 'Late-night studio patch exploration for an upcoming short.',
-        timestamp: 'Synced from X / Twitter'
-      }
-    }
-  ]);
+  const [myCards, setMyCards] = useState([]);
 
-  const [points, setPoints] = useState(340);
+  const [points, setPoints] = useState(profile.points);
   const [rewardFilter, setRewardFilter] = useState('All');
   const [redeemedIds, setRedeemedIds] = useState([]);
   const [activeRedemption, setActiveRedemption] = useState(null);
@@ -2027,14 +1688,15 @@ export default function App() {
       host: ev.publisher,
       description: `Hosted by ${ev.publisher}. ${ev.matchReason}. Join fellow HELLOW members in Massachusetts for real-world conversation and shared interests.`,
       cost: 'Free',
+      goingCount: 0,
       isHellowEvent: false,
-      attendees: ['Elena', 'Marcus', 'Sora']
+      attendees: []
     }))
   );
   const [showCreateEventModal, setShowCreateEventModal] = useState(false);
   const [newEventForm, setNewEventForm] = useState({
     title: '',
-    host: 'Jordan',
+    host: '',
     category: 'Arts & Cinema',
     description: '',
     where: '11 Salem St, Medford, MA',
@@ -2605,8 +2267,8 @@ export default function App() {
     if (plat.connected) {
       setPlatformPrompt({ mode: 'disconnect', platform: plat });
     } else {
-      setPlatformHandleInput(`@${username.toLowerCase()}`);
-      setPlatformPasswordInput('');
+      setPlatformHandleInput('');
+
       setPlatformPrompt({ mode: 'connect', platform: plat });
     }
   };
@@ -2615,15 +2277,15 @@ export default function App() {
     e.preventDefault();
     if (!platformPrompt?.platform) return;
     const target = platformPrompt.platform;
-    const handleVal = platformHandleInput.trim() || `@${username.toLowerCase()}`;
+    const handleVal = platformHandleInput.trim();
     setPlatforms((prev) =>
       prev.map((p) =>
         p.id === target.id ? { ...p, connected: true, handle: handleVal } : p
       )
     );
-    setPlatformPasswordInput('');
+
     setPlatformPrompt(null);
-    triggerToast(`Logged into ${target.name} (${handleVal}) — aggregating feed for AI icebreakers!`);
+    triggerToast(`Added ${handleVal} as a local preview handle for ${target.name}.`);
   };
 
   const handleConfirmDisconnectPlatform = () => {
@@ -2975,10 +2637,26 @@ export default function App() {
     setShowEditProfileModal(true);
   };
 
-  const handleSaveProfileIdentity = (e) => {
+  const [savingProfile, setSavingProfile] = useState(false);
+  const handleSaveProfileIdentity = async (e) => {
     e.preventDefault();
-    const cleanedDisplay = draftDisplayName.trim() || 'Jordan';
-    const cleanedProfession = draftProfession.trim() || 'Film Producer & Director';
+    if (savingProfile) return;
+    const cleanedDisplay = draftDisplayName.trim() || profile.display_name;
+    const cleanedProfession = draftProfession.trim();
+    setSavingProfile(true);
+    try {
+      await onSaveProfile({
+        display_name: cleanedDisplay,
+        profession: cleanedProfession || null,
+        app_theme: draftAppTheme,
+        celebration_style: draftCelebrationStyle
+      });
+    } catch {
+      triggerToast('Your profile could not be saved. Try again.');
+      return;
+    } finally {
+      setSavingProfile(false);
+    }
     setDisplayName(cleanedDisplay);
     setProfession(cleanedProfession);
     setContactPhone(draftContactPhone.trim());
@@ -3102,7 +2780,7 @@ export default function App() {
       URL.revokeObjectURL(url);
       triggerToast(`Downloaded ${displayName}'s .vcf Contact Card!`);
     } catch {
-      triggerToast('Scan the QR code with your iPhone or Android camera to save contact.');
+      triggerToast('The contact card could not be saved. Try again.');
     }
   };
 
@@ -3596,7 +3274,7 @@ export default function App() {
                 HELLOW
               </span>
               <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-white/10 text-[var(--accent-secondary)] border border-white/15">
-                iOS + Web Companion
+                Developer Preview
               </span>
             </div>
             <p className="text-[11px] text-white/60 hidden sm:block">
@@ -3637,6 +3315,9 @@ export default function App() {
           >
             <Download className="w-3.5 h-3.5" />
             <span>Get iOS App</span>
+          </button>
+          <button type="button" disabled={signingOut} onClick={onSignOut} className="rounded-full border border-white/20 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-60">
+            Sign out
           </button>
         </div>
       </header>
@@ -3770,7 +3451,7 @@ export default function App() {
                     }`}
                   />
                   <span className="text-[11px] font-medium text-white/75">
-                    {radarActive ? 'Radar Active • Medford Sq' : 'Ghost Mode Paused'}
+                    {radarActive ? 'Demo Radar Active' : 'Ghost Mode Paused'}
                   </span>
                 </div>
               )}
@@ -3797,7 +3478,7 @@ export default function App() {
                 <button
                   onClick={() => setActiveTab('rewards')}
                   className="flex items-center gap-1.5 pl-1.5 pr-3 py-1 rounded-full wood-glass-pill hover:bg-white/10 transition-all cursor-pointer group"
-                  title="View Hellow Rewards (+5 pts every minute in conversation)"
+                  title="Open Wallet (+5 pts every minute in conversation)"
                 >
                   <span className="wood-glass-pill-inner px-2 py-0.5 rounded-full flex items-center gap-1 text-xs font-semibold text-white">
                     <Award
@@ -3901,7 +3582,7 @@ export default function App() {
                     </button>
                   </div>
 
-                  {radarActive && radarDisplayMode === 'cards' && (
+                  {radarActive && radarDisplayMode === 'cards' && carouselSlides.length > 0 && (
                     <span className="px-3 py-1 rounded-full wood-glass-pill text-[11px] text-white/85 pointer-events-auto">
                       <strong className="font-semibold text-white">
                         {Math.min(carouselIndex + 1, carouselSlides.length)}
@@ -3931,6 +3612,8 @@ export default function App() {
                           Go Live on Radar
                         </button>
                       </div>
+                    ) : carouselSlides.length === 0 ? (
+                      <p className="my-auto text-center text-sm text-white/75">No nearby profiles are available in this preview.</p>
                     ) : (
                       <>
                         <div
@@ -4414,7 +4097,7 @@ export default function App() {
                             </div>
                           </div>
                           <span className="mt-1 px-2 py-0.5 rounded-full bg-white text-[#141518] text-[9px] font-bold shadow-md whitespace-nowrap">
-                            You • 11 Salem St
+                            You • Demo map
                           </span>
                         </div>
 
@@ -4674,7 +4357,7 @@ export default function App() {
 
                     {/* Full-Bleed 1:1 Square Editorial Portrait Hero with Lower Seamless Edge Dissolve */}
                 <div className="relative -mx-5 mt-0 aspect-square w-[calc(100%+2.5rem)] overflow-hidden select-none bg-[var(--surface-top)]">
-                  <img
+                  <ProfileImage
                     src={profilePhoto}
                     alt={displayName}
                     style={{
@@ -4733,7 +4416,7 @@ export default function App() {
                           d="M12 2C7.58 2 4 5.58 4 10c0 5.25 8 12 8 12s8-6.75 8-12c0-4.42-3.58-8-8-8zm0 11.2a3.2 3.2 0 1 1 0-6.4 3.2 3.2 0 0 1 0 6.4z"
                         />
                       </svg>
-                      {radarActive ? '11 Salem St' : 'Ghost Mode'}
+                      {radarActive ? 'Demo map' : 'Ghost Mode'}
                     </span>
                     <span className="text-[11px] font-normal text-white/75">
                       {radarActive ? 'Medford' : 'Paused'}
@@ -4756,7 +4439,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => setShowShareContactModal(true)}
-                          title="Share Contact via QR Code (iPhone & Android vCard)"
+                          title="Save contact card"
                           className="mt-2.5 inline-flex items-center gap-1.5 px-3 py-1 rounded-full wood-glass-pill hover:bg-[#EF1E5A] text-[10px] font-semibold text-white transition-colors cursor-pointer shadow-xs"
                         >
                           <QrCode className="w-3 h-3 text-[var(--accent-secondary)]" />
@@ -5202,10 +4885,10 @@ export default function App() {
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--accent-secondary)]">
-                      Wallet & Mutual Perks
+                      Rewards & Mutual Perks
                     </span>
                     <h2 className="font-editorial text-2xl text-white">
-                      Hellow Rewards
+                      Wallet
                     </h2>
                   </div>
                   <div className="px-3 py-1.5 rounded-full wood-glass-pill text-xs font-bold text-white flex items-center gap-1.5">
@@ -5213,6 +4896,8 @@ export default function App() {
                     <span>{points} pts</span>
                   </div>
                 </div>
+
+                <p className="text-xs text-white/70">Rewards and points earned in this preview are for testing.</p>
 
                 {/* 12h Reminder & 24h (-5 pts) Daily Connection Guard Card */}
                 {(() => {
@@ -5343,7 +5028,7 @@ export default function App() {
                       {openedImpactRewards.length === 0 ? (
                         <div className="apple-glass rounded-[26px] p-4 text-center space-y-2">
                           <p className="text-xs text-white/75 leading-relaxed">
-                            No signal rewards opened yet. Inspect glowing partner beacons on the Radar Map and walk over to open them!
+                            No rewards in your Wallet yet. Open a signal reward on the demo radar to try it.
                           </p>
                           <button
                             type="button"
@@ -5855,7 +5540,7 @@ export default function App() {
 
             <div className="wood-glass-pill rounded-full p-0.5 flex items-center justify-between gap-1 shadow-2xl border border-white/20 overflow-hidden">
               {[
-                { id: 'radar', label: 'Radar', icon: Radar },
+                { id: 'radar', label: 'Radar', icon: Compass },
                 { id: 'persona', label: 'Persona', icon: User }
               ].map((tab) => {
                 const IconComponent = tab.icon;
@@ -5909,8 +5594,8 @@ export default function App() {
               </button>
 
               {[
-                { id: 'rewards', label: 'Rewards', icon: Gift },
-                { id: 'events', label: 'Events', icon: Compass }
+                { id: 'rewards', label: 'Wallet', icon: Wallet },
+                { id: 'events', label: 'Events', icon: CalendarDays }
               ].map((tab) => {
                 const IconComponent = tab.icon;
                 const isActive = activeTab === tab.id;
@@ -5986,6 +5671,9 @@ export default function App() {
                   </div>
 
                   <div className="flex-1 overflow-y-auto no-scrollbar space-y-2 pr-0.5">
+                    {quickConnectPeers.length === 0 && (
+                      <p className="py-4 text-center text-sm text-white/75">No nearby profiles are available in this preview.</p>
+                    )}
                     {quickConnectPeers.map((peer) => {
                       const status = waveStates[peer.id];
                       const isConnected = status === 'confirmed';
@@ -6376,14 +6064,8 @@ export default function App() {
             </div>
           )}
 
-          {/* ==================== SHARE CONTACT QR CODE MODAL (IPHONE & ANDROID VCARD) ==================== */}
-          {showShareContactModal && (() => {
-            const vcardPayload = buildVCardString();
-            const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=${encodeURIComponent(
-              vcardPayload
-            )}`;
-
-            return (
+          {/* ==================== SHARE CONTACT CARD ==================== */}
+          {showShareContactModal && (
               <div
                 onClick={() => setShowShareContactModal(false)}
                 className="absolute inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-5"
@@ -6394,7 +6076,7 @@ export default function App() {
                 >
                   <div className="flex items-center justify-between">
                     <span className="px-2.5 py-0.5 rounded-full theme-crimson-pill text-[10px] font-semibold uppercase tracking-wider">
-                      iOS & Android Contact QR
+                      Contact Card
                     </span>
                     <button
                       type="button"
@@ -6406,7 +6088,7 @@ export default function App() {
                   </div>
 
                   <div className="flex flex-col items-center space-y-1">
-                    <img
+                    <ProfileImage
                       src={profilePhoto}
                       alt={displayName}
                       style={{
@@ -6421,14 +6103,6 @@ export default function App() {
                     <p className="text-[11px] font-semibold text-[var(--accent-secondary)]">
                       @{username} {profession ? `• ${profession}` : ''}
                     </p>
-                  </div>
-
-                  <div className="w-44 h-44 mx-auto rounded-3xl bg-white p-3 flex flex-col items-center justify-center shadow-xl">
-                    <img
-                      src={qrImageUrl}
-                      alt={`Scan to save ${displayName}'s contact`}
-                      className="w-full h-full object-contain rounded-xl"
-                    />
                   </div>
 
                   <div className="p-3 rounded-2xl wood-glass-pill-inner text-left space-y-1.5 text-[11px]">
@@ -6474,9 +6148,7 @@ export default function App() {
                   </div>
 
                   <p className="text-[11px] text-white/75 leading-relaxed px-2">
-                    Hidden on your public profile—only shared when someone scans your{' '}
-                    <strong className="text-white">iPhone</strong> or{' '}
-                    <strong className="text-white">Android</strong> QR code.
+                    Save a contact card to share from your device.
                   </p>
 
                   <div className="flex items-center gap-2 pt-1">
@@ -6498,8 +6170,7 @@ export default function App() {
                   </div>
                 </div>
               </div>
-            );
-          })()}
+          )}
 
           {/* ==================== EVENT DETAIL & RSVP SHEET MODAL ==================== */}
           {selectedEventCard && (() => {
@@ -7035,7 +6706,7 @@ export default function App() {
 
                 <div className="flex-1 overflow-y-auto no-scrollbar px-5 py-4 space-y-4">
                   <div className="flex items-center gap-3 p-3 rounded-2xl wood-glass-pill">
-                    <img
+                    <ProfileImage
                       src={profilePhoto}
                       alt={displayName}
                       style={{
@@ -7058,7 +6729,7 @@ export default function App() {
 
                         <button
                           type="button"
-                          onClick={() => openCropStudio('profile')}
+                          onClick={() => profilePhoto ? openCropStudio('profile') : photoInputRef.current?.click()}
                           className="px-3 py-1.5 rounded-full wood-glass-pill-inner hover:bg-white/15 text-[11px] font-semibold text-white flex items-center gap-1.5 cursor-pointer transition-colors"
                         >
                           <Crop className="w-3.5 h-3.5" />
@@ -7074,12 +6745,13 @@ export default function App() {
                   {/* Display Name & Profession */}
                   <div className="space-y-2.5">
                     <div>
-                      <label className="block text-[10px] font-semibold uppercase tracking-wider text-white/75 mb-1">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wider text-white/75 mb-1" htmlFor="profile-display-name">
                         Display Name
                       </label>
                       <input
                         type="text"
                         required
+                        id="profile-display-name"
                         value={draftDisplayName}
                         onChange={(e) => setDraftDisplayName(e.target.value)}
                         style={{ backgroundColor: 'transparent' }}
@@ -7088,11 +6760,12 @@ export default function App() {
                     </div>
 
                     <div>
-                      <label className="block text-[10px] font-semibold uppercase tracking-wider text-white/75 mb-1">
+                      <label className="block text-[10px] font-semibold uppercase tracking-wider text-white/75 mb-1" htmlFor="profile-profession">
                         Profession / Title
                       </label>
                       <input
                         type="text"
+                        id="profile-profession"
                         value={draftProfession}
                         onChange={(e) => setDraftProfession(e.target.value)}
                         style={{ backgroundColor: 'transparent' }}
@@ -7109,7 +6782,7 @@ export default function App() {
                           Connected Platforms
                         </span>
                         <p className="text-[10px] text-white/70">
-                          Tap any icon to attach accounts for AI icebreaker aggregation.
+                          Tap an icon to try a sample handle.
                         </p>
                       </div>
                       <span className="px-2 py-0.5 rounded-full wood-glass-pill-inner text-[10px] font-bold text-white">
@@ -7262,9 +6935,10 @@ export default function App() {
                   </button>
                   <button
                     type="submit"
+                    disabled={savingProfile}
                     className="flex-1 py-2.5 rounded-full theme-cta-btn text-xs font-bold shadow-md cursor-pointer"
                   >
-                    Save Profile
+                    {savingProfile ? 'Saving…' : 'Save Profile'}
                   </button>
                 </div>
               </form>
@@ -7517,7 +7191,7 @@ export default function App() {
                 {platformPrompt.mode === 'connect' ? (
                   <form onSubmit={handleConfirmConnectPlatform} className="space-y-3">
                     <p className="text-xs text-white/75 leading-relaxed">
-                      Connect your <strong className="text-white">{platformPrompt.platform.name}</strong> account so HELLOW can pull your recent posts and interests into real-world icebreakers.
+                      Enter a sample <strong className="text-white">{platformPrompt.platform.name}</strong> handle to try this screen.
                     </p>
 
                     <div className="space-y-2">
@@ -7526,21 +7200,10 @@ export default function App() {
                         required
                         value={platformHandleInput}
                         onChange={(e) => setPlatformHandleInput(e.target.value)}
-                        placeholder={`${platformPrompt.platform.name} @handle or email`}
+                        placeholder={`${platformPrompt.platform.name} @handle`}
                         style={{ backgroundColor: 'transparent' }}
                         className="w-full px-3.5 py-2.5 rounded-2xl wood-glass-pill text-xs font-semibold text-white placeholder:text-white/45 focus:outline-none focus:ring-1 focus:ring-white/45"
                       />
-                      <div className="relative">
-                        <Lock className="w-3.5 h-3.5 text-white/45 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                        <input
-                          type="password"
-                          value={platformPasswordInput}
-                          onChange={(e) => setPlatformPasswordInput(e.target.value)}
-                          placeholder="Account password or OAuth token"
-                          style={{ backgroundColor: 'transparent' }}
-                          className="w-full pl-9 pr-3.5 py-2.5 rounded-2xl wood-glass-pill text-xs text-white placeholder:text-white/45 focus:outline-none focus:ring-1 focus:ring-white/45"
-                        />
-                      </div>
                     </div>
 
                     <div className="flex items-center gap-2 pt-1">
@@ -7555,7 +7218,7 @@ export default function App() {
                         type="submit"
                         className="flex-1 py-2.5 rounded-full theme-cta-btn text-xs font-bold cursor-pointer"
                       >
-                        Connect {platformPrompt.platform.name}
+                        Add preview handle
                       </button>
                     </div>
                   </form>
@@ -7627,7 +7290,7 @@ export default function App() {
                 </div>
 
                 <div className="flex items-center justify-center -space-x-3 py-1">
-                  <img
+                  <ProfileImage
                     src={profilePhoto}
                     alt={displayName}
                     className="w-16 h-16 rounded-full object-cover border-2 border-white shadow-lg"
@@ -8137,7 +7800,7 @@ export default function App() {
                             }}
                             className="flex-1 py-3 rounded-full wood-glass-pill hover:bg-white/15 text-xs font-bold text-white cursor-pointer"
                           >
-                            View Found Rewards
+                            View in Wallet
                           </button>
                           <button
                             type="button"

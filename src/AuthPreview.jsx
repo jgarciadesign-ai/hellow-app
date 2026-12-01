@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { createClient } from '@supabase/supabase-js';
 
+const App = lazy(() => import('./App.jsx'));
+const profileFields = 'id, username, display_name, profession, avatar_url, avatar_crop, app_theme, celebration_style, points, connections_count';
 const url = import.meta.env.VITE_SUPABASE_URL;
 const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 const supabase = url && key?.startsWith('sb_publishable_') ? createClient(url, key) : null;
@@ -8,6 +10,8 @@ const supabase = url && key?.startsWith('sb_publishable_') ? createClient(url, k
 export default function AuthPreview() {
   const [session, setSession] = useState(undefined);
   const [profile, setProfile] = useState(null);
+  const [profileError, setProfileError] = useState(false);
+  const [profileAttempt, setProfileAttempt] = useState(0);
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const [registering, setRegistering] = useState(false);
@@ -23,17 +27,18 @@ export default function AuthPreview() {
 
   useEffect(() => {
     setProfile(null);
+    setProfileError(false);
     if (!userId) return;
     const request = new AbortController();
-    supabase.from('profiles').select('display_name, points')
+    supabase.from('profiles').select(profileFields)
       .eq('id', userId).abortSignal(request.signal).single()
       .then(({ data, error }) => {
         if (request.signal.aborted) return;
-        if (error) setStatus('The profile could not be loaded.');
+        if (error) setProfileError(true);
         else setProfile(data);
       });
     return () => request.abort();
-  }, [userId]);
+  }, [userId, profileAttempt]);
 
   async function submit(event) {
     event.preventDefault();
@@ -51,7 +56,7 @@ export default function AuthPreview() {
           options: { emailRedirectTo: new URL('/auth', window.location.origin).href },
         });
         if (error) throw error;
-        if (!data.session) setStatus('Check your inbox for the confirmation link.');
+        if (!data.session) setStatus('Check your inbox for the confirmation link, then return here to sign in if prompted.');
       } else {
         const { error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) throw error;
@@ -67,8 +72,9 @@ export default function AuthPreview() {
     setBusy(true);
     setStatus('');
     try {
-      const { error } = await supabase.auth.signOut();
+      const { error } = await supabase.auth.signOut({ scope: 'local' });
       if (error) throw error;
+      setRegistering(false);
     } catch {
       setStatus('Sign-out failed. Try again.');
     } finally {
@@ -76,39 +82,62 @@ export default function AuthPreview() {
     }
   }
 
+  async function saveProfile(updates) {
+    const { error } = await supabase.from('profiles').update(updates).eq('id', userId).select('id').single();
+    if (error) throw error;
+  }
+
+  if (profile?.id === userId && userId) {
+    return (
+      <Suspense fallback={<main className="min-h-screen bg-[#141518] p-6 text-white" role="status">Loading HELLOW…</main>}>
+        {status && <p className="fixed inset-x-4 top-4 z-50 mx-auto max-w-sm rounded-xl bg-[#29293a] px-4 py-3 text-white" role="alert">{status}</p>}
+        <App key={userId} profile={profile} onSaveProfile={saveProfile} onSignOut={signOut} signingOut={busy} />
+      </Suspense>
+    );
+  }
+
+  const field = 'mt-1 block w-full rounded-xl border border-white/25 bg-white/5 px-3 py-2.5 text-base text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-secondary)]';
+
   return (
-    <main data-theme="violet-crimson" className="flex min-h-screen items-center justify-center bg-[var(--app-outer-bg)] px-5 text-white">
-      <section className="w-full max-w-sm rounded-3xl border border-white/15 bg-[var(--surface-top)] p-6">
-        <h1 className="mb-5 text-2xl font-semibold">HELLOW account preview</h1>
+    <main data-theme="violet-crimson" className="flex min-h-svh items-center justify-center bg-[var(--app-outer-bg)] px-5 py-10 text-white">
+      <section className="w-full max-w-sm rounded-3xl border border-white/15 bg-[var(--surface-top)] p-6 shadow-xl sm:p-8">
+        <p className="mb-4 text-xs font-semibold uppercase tracking-[0.22em] text-[var(--accent-secondary)]">HELLOW Developer Preview</p>
+        <h1 className="mb-5 text-2xl font-semibold">
+          {session ? 'Your account' : registering ? 'Create your account' : 'Sign in to HELLOW'}
+        </h1>
         {!supabase ? (
-          <p>Authentication is unavailable in this build.</p>
+          <p className="text-white/75">Authentication is unavailable in this build.</p>
         ) : session === undefined ? (
           <p role="status">Loading account…</p>
         ) : session ? (
           <div className="space-y-4">
-            <p>Signed in as {session.user.email}</p>
-            {profile && <p>{profile.display_name} · {profile.points} points</p>}
-            <button type="button" disabled={busy} onClick={signOut} className="underline">Sign out</button>
+            {profileError ? (
+              <>
+                <p role="alert">Your profile could not be loaded.</p>
+                <button type="button" className="underline" onClick={() => setProfileAttempt(attempt => attempt + 1)}>Try again</button>
+              </>
+            ) : <p role="status">Loading your profile…</p>}
+            <button type="button" disabled={busy} onClick={signOut} className="block underline">Sign out</button>
           </div>
         ) : (
           <form onSubmit={submit} className="space-y-4">
             <label className="block">
               Email
-              <input className="mt-1 block w-full rounded-lg border border-white/30 px-3 py-2" required name="email" type="email" autoComplete="email" />
+              <input className={field} required name="email" type="email" autoComplete="email" />
             </label>
             <label className="block">
               Password
-              <input className="mt-1 block w-full rounded-lg border border-white/30 px-3 py-2" required name="password" type="password" autoComplete={registering ? 'new-password' : 'current-password'} />
+              <input className={field} required name="password" type="password" minLength={registering ? 6 : undefined} autoComplete={registering ? 'new-password' : 'current-password'} />
             </label>
-            <button type="submit" disabled={busy} className="w-full rounded-lg bg-[var(--accent-primary)] px-4 py-2 font-semibold">
-              {registering ? 'Create account' : 'Sign in'}
+            <button type="submit" disabled={busy} className="w-full rounded-xl bg-[var(--accent-primary)] px-4 py-2.5 font-semibold text-white disabled:opacity-60">
+              {busy ? 'Please wait…' : registering ? 'Create account' : 'Sign in'}
             </button>
-            <button type="button" disabled={busy} className="underline" onClick={() => { setRegistering(!registering); setStatus(''); }}>
+            <button type="button" disabled={busy} className="text-sm text-white/85 underline underline-offset-4" onClick={() => { setRegistering(!registering); setStatus(''); }}>
               {registering ? 'Return to sign in' : 'Create an account'}
             </button>
           </form>
         )}
-        {status && <p className="mt-4" role="status">{status}</p>}
+        {status && <p className="mt-4 text-sm text-white/85" role="status">{status}</p>}
       </section>
     </main>
   );
