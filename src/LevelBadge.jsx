@@ -25,7 +25,7 @@ export default function LevelBadge({ level }) {
         onClick={() => setPinned(value => !value)}
         aria-expanded={pinned}
         aria-controls="level-badge-details"
-        aria-label={`Level ${level.degree}, ${level.title}. Show connection progress`}
+        aria-label={`Level ${level.degree}, ${level.title}. Show conversation progress`}
         style={{ '--level-fill': `${level.progressPct}%`, '--level-liquid-opacity': level.progressPct ? 0.75 : 0 }}
       >
         <span className="level-badge-liquid" aria-hidden="true" />
@@ -36,11 +36,11 @@ export default function LevelBadge({ level }) {
         </span>
       </button>
       <div id="level-badge-details" className="level-badge-details">
-        <strong>{level.count.toLocaleString()} {level.count === 1 ? 'connection' : 'connections'}</strong>
+        <strong>{level.count.toLocaleString()} {level.count === 1 ? 'Conversation' : 'Conversations'}</strong>
         {level.isIconic ? <span>Max level reached</span> : (
           <>
-            <span>{level.remaining} to the next level</span>
-            <span>Level {level.nextLevelDegree} · {level.nextLevelTitle}</span>
+            <span>{level.remaining} to Level {level.nextLevelDegree}</span>
+            <strong className="flex items-center gap-1.5"><span aria-hidden="true">{level.nextLevelEmoji}</span>{level.nextLevelTitle}</strong>
           </>
         )}
       </div>

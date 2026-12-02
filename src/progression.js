@@ -13,7 +13,7 @@ export function getSocialLevelInfo(count = 0) {
   return {
     count: safeCount, title, emoji, degree: index + 1, isIconic: !next,
     tierMax: next?.[0] ?? minimum, nextLevelDegree: next ? index + 2 : null,
-    nextLevelTitle: next?.[1], remaining: next ? next[0] - safeCount : 0,
+    nextLevelTitle: next?.[1], nextLevelEmoji: next?.[2], remaining: next ? next[0] - safeCount : 0,
     progressPct: next ? (safeCount - minimum) / (next[0] - minimum) * 100 : 100
   };
 }

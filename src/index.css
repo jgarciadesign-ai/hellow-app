@@ -559,7 +559,10 @@ body, .font-sans {
   border-radius: .75rem;
   padding: .55rem .7rem;
   color: white;
-  background: var(--surface-top);
+  background: color-mix(in srgb, var(--surface-top) 54%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+  backdrop-filter: blur(18px) saturate(145%);
+  text-shadow: 0 1px 3px rgb(0 0 0 / 90%);
   box-shadow: 0 8px 24px rgb(0 0 0 / 45%);
   font-size: .72rem;
   pointer-events: none;
@@ -579,4 +582,19 @@ body, .font-sans {
   .level-badge-liquid { transition: none; }
   .level-badge-liquid::before,
   .level-badge-liquid::after { animation: none; }
+}
+
+
+.first-icebreaker-cta {
+  animation: first-icebreaker-pulse 2.3s ease-in-out infinite;
+  box-shadow: 0 0 16px rgb(239 30 90 / 42%);
+}
+
+@keyframes first-icebreaker-pulse {
+  0%, 100% { box-shadow: 0 0 10px rgb(239 30 90 / 35%); }
+  50% { box-shadow: 0 0 6px 2px rgb(239 30 90 / 45%), 0 0 26px 5px rgb(239 30 90 / 50%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .first-icebreaker-cta { animation: none; }
 }

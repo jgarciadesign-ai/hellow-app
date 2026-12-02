@@ -1,7 +1,8 @@
 import LevelBadge from './LevelBadge.jsx';
 import React, { useState, useRef, useEffect } from 'react';
 import { getRewardOdds, getSocialLevelInfo } from './progression.js';
-import { wordCount } from './profileForm.js';
+import ProfileSetup from './ProfileSetup.jsx';
+import { useProfileLocation } from './profileLocation.js';
 import ConnectionsPanel from './ConnectionsPanel.jsx';
 import ContactCard from './ContactCard.jsx';
 import {
@@ -25,12 +26,7 @@ import {
   Play,
   Image as ImageIcon,
   Navigation,
-  Camera,
-  AtSign,
   Lock,
-  Crop,
-  ZoomIn,
-  ZoomOut,
   Layers,
   Settings,
   Clock,
@@ -880,7 +876,7 @@ function parseVideoAttachment(rawUrl) {
   };
 }
 
-export default function App({ profile, client, onEditAccount, onManageAccount, onRefreshConnections, onSaveProfile, onSignOut, signingOut }) {
+export default function App({ profile, client, onSaveAccount, onManageAccount, onRefreshConnections, onSaveProfile, onSignOut, signingOut }) {
   const [previewMode, setPreviewMode] = useState('mobile');
   const [showIosModal, setShowIosModal] = useState(false);
 
@@ -1571,19 +1567,14 @@ export default function App({ profile, client, onEditAccount, onManageAccount, o
   const [profession, setProfession] = useState(profile.profession || '');
   const userConnectionsCount = profile.connections_count;
   const [showEditProfileModal, setShowEditProfileModal] = useState(false);
-  const [draftDisplayName, setDraftDisplayName] = useState(profile.display_name);
-  const [draftProfession, setDraftProfession] = useState(profile.profession || '');
+  const [showAccountDetails, setShowAccountDetails] = useState(false);
+  const { location, locationStatus, locating, showLocation } = useProfileLocation();
   const [showAddIcebreakerModal, setShowAddIcebreakerModal] = useState(false);
   const [showShareContactModal, setShowShareContactModal] = useState(false);
 
   const profilePhoto = profile.avatar_url;
-  const [photoCrop, setPhotoCrop] = useState(profile.avatar_crop || DEFAULT_AVATAR_CROP);
-  const [showCropModal, setShowCropModal] = useState(false);
-  const [cropTarget, setCropTarget] = useState('profile');
+  const photoCrop = profile.avatar_crop || DEFAULT_AVATAR_CROP;
   const [customImageCrop, setCustomImageCrop] = useState({ zoom: 1.0, x: 50, y: 50 });
-  const [draftCrop, setDraftCrop] = useState({ zoom: 1.05, x: 50, y: 18 });
-  const [isDraggingCrop, setIsDraggingCrop] = useState(false);
-  const [cropDragStart, setCropDragStart] = useState({ x: 0, y: 0 });
 
   const [platforms, setPlatforms] = useState(SOCIAL_PLATFORMS);
   const [platformPrompt, setPlatformPrompt] = useState(null);
@@ -1657,7 +1648,7 @@ export default function App({ profile, client, onEditAccount, onManageAccount, o
     setShowCreateEventModal(false);
     setActiveMediaLightbox(null);
     setShowEditProfileModal(false);
-    setShowCropModal(false);
+    setShowAccountDetails(false);
     setShowAddIcebreakerModal(false);
     setShowAddConversationModal(false);
     setShowQuickConnectSheet(false);
@@ -2209,61 +2200,15 @@ export default function App({ profile, client, onEditAccount, onManageAccount, o
     triggerToast(`Disconnected ${target.name} from your Persona.`);
   };
 
-  const openCropStudio = (target = 'profile') => {
-    setCropTarget(target);
-    setDraftCrop(target === 'customIcebreaker' ? { ...customImageCrop } : { ...photoCrop });
-    setShowCropModal(true);
-  };
-
-  const handleCropPointerDown = (e) => {
-    e.preventDefault();
-    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
-    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
-    setIsDraggingCrop(true);
-    setCropDragStart({ x: clientX, y: clientY });
-  };
-
-  const handleCropPointerMove = (e) => {
-    if (!isDraggingCrop) return;
-    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
-    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
-    const dx = clientX - cropDragStart.x;
-    const dy = clientY - cropDragStart.y;
-    setCropDragStart({ x: clientX, y: clientY });
-
-    setDraftCrop((prev) => ({
-      ...prev,
-      x: Math.max(0, Math.min(100, Number((prev.x - dx * 0.28).toFixed(1)))),
-      y: Math.max(0, Math.min(100, Number((prev.y - dy * 0.28).toFixed(1))))
-    }));
-  };
-
-  const handleCropPointerUp = () => {
-    setIsDraggingCrop(false);
-  };
-
-  const handleSaveCrop = () => {
-    if (cropTarget === 'customIcebreaker') {
-      setCustomImageCrop({ ...draftCrop });
-      setShowCropModal(false);
-      triggerToast('Icebreaker image framing updated!');
-      return;
-    }
-    setPhotoCrop({ ...draftCrop });
-    setShowCropModal(false);
-    triggerToast('1:1 profile framing updated!');
-  };
-
   useEffect(() => {
     setDisplayName(profile.display_name);
     setProfession(profile.profession || '');
   }, [profile.display_name, profile.profession]);
 
   const openEditProfile = () => {
-    setDraftDisplayName(displayName);
-    setDraftProfession(profession);
     setDraftAppTheme(appTheme);
     setDraftCelebrationStyle(celebrationStyle);
+    setShowAccountDetails(false);
     setShowEditProfileModal(true);
   };
 
@@ -2271,17 +2216,9 @@ export default function App({ profile, client, onEditAccount, onManageAccount, o
   const handleSaveProfileIdentity = async (e) => {
     e.preventDefault();
     if (savingProfile) return;
-    const cleanedDisplay = draftDisplayName.trim() || profile.display_name;
-    const cleanedProfession = draftProfession.trim();
-    if (wordCount(cleanedProfession) > 5) {
-      triggerToast('Your professional title can have up to five words.');
-      return;
-    }
     setSavingProfile(true);
     try {
       await onSaveProfile({
-        display_name: cleanedDisplay,
-        profession: cleanedProfession || null,
         app_theme: draftAppTheme,
         celebration_style: draftCelebrationStyle
       });
@@ -2291,8 +2228,6 @@ export default function App({ profile, client, onEditAccount, onManageAccount, o
     } finally {
       setSavingProfile(false);
     }
-    setDisplayName(cleanedDisplay);
-    setProfession(cleanedProfession);
     setAppTheme(draftAppTheme);
     setCelebrationStyle(draftCelebrationStyle);
     setShowEditProfileModal(false);
@@ -3952,7 +3887,7 @@ export default function App({ profile, client, onEditAccount, onManageAccount, o
                     style={{
                       objectPosition: `${photoCrop.x}% ${photoCrop.y}%`,
                       transform: `scale(${Math.max(1.02, photoCrop.zoom)})`,
-                      transformOrigin: 'center top',
+                      transformOrigin: `${photoCrop.x}% ${photoCrop.y}%`,
                       WebkitMaskImage:
                         'linear-gradient(to bottom, #000000 0%, #000000 72%, rgba(0,0,0,0.48) 88%, rgba(0,0,0,0) 100%)',
                       maskImage:
@@ -3988,67 +3923,47 @@ export default function App({ profile, client, onEditAccount, onManageAccount, o
 
                 {/* Elevated Identity Over Portrait Fade + Level Meter on Dark Background */}
                 <div className="relative z-20 -mt-32 space-y-3.5 px-1">
-                  <div className="inline-flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-full wood-glass-pill shadow-sm">
-                    <span className="wood-glass-pill-inner px-2 py-0.5 rounded-full inline-flex items-center gap-1 text-[11px] font-semibold text-white">
-                      <svg
-                        viewBox="0 0 24 24"
-                        className={`w-3 h-3 shrink-0 ${
-                          appTheme === 'violet-crimson'
-                            ? 'text-[#EF1E5A]'
-                            : 'text-[#8BBB92]'
-                        }`}
-                        fill="currentColor"
-                      >
-                        <path
-                          fillRule="evenodd"
-                          clipRule="evenodd"
-                          d="M12 2C7.58 2 4 5.58 4 10c0 5.25 8 12 8 12s8-6.75 8-12c0-4.42-3.58-8-8-8zm0 11.2a3.2 3.2 0 1 1 0-6.4 3.2 3.2 0 0 1 0 6.4z"
-                        />
-                      </svg>
-                      {radarActive ? 'Demo map' : 'Ghost Mode'}
-                    </span>
-                    <span className="text-[11px] font-normal text-white/75">
-                      {radarActive ? 'Medford' : 'Paused'}
-                    </span>
+                  <div className="space-y-1">
+                    <div className="inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 rounded-2xl px-2.5 py-1.5 wood-glass-pill">
+                      <MapPin className="h-3.5 w-3.5 shrink-0 text-[#EF1E5A]" aria-hidden="true" />
+                      {location ? (
+                        <>
+                          {location.street && <span className="text-[11px] font-semibold">{location.street}</span>}
+                          {location.town && <span className="text-[11px] text-white/80">{location.town}</span>}
+                          <button type="button" onClick={showLocation} className="text-[10px] font-semibold underline">Refresh</button>
+                        </>
+                      ) : (
+                        <button type="button" disabled={locating} onClick={showLocation} className="text-[11px] font-semibold">
+                          {locating ? 'Finding your address…' : 'Show my address'}
+                        </button>
+                      )}
+                    </div>
+                    {location ? (
+                      <a className="block max-w-max text-[9px] text-white/70 underline" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a>
+                    ) : !locating && <p className="text-[10px] text-white/75">Uses Photon to look up your address. Only you see it in HELLOW.</p>}
+                    {locationStatus && <p role="status" className="text-[11px] text-white/90">{locationStatus}</p>}
                   </div>
 
-                  {profile.profile_details?.business_name && <p className="text-sm text-white/75">{profile.profile_details.business_name}</p>}
-
-                  {/* Organized Identity Glass Card (Username, Name & Share Contact on Left; Level & Title on Right) */}
-                  <div className="apple-glass-strong rounded-[26px] p-4 space-y-3">
+                  <div className="apple-glass-strong rounded-[26px] p-4 space-y-2.5">
                     <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0 flex flex-col items-start">
-                        <div className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full wood-glass-pill-inner text-[10px] font-semibold text-[var(--accent-secondary)] mb-1">
-                          <AtSign className="w-2.5 h-2.5 text-[var(--accent-secondary)]" />
-                          <span>{username}</span>
-                        </div>
-
-                        <h2 className="font-editorial font-bold text-3xl text-white leading-none truncate">
-                          {displayName}
-                        </h2>
-
-                        <button
-                          type="button"
-                          onClick={() => setShowShareContactModal(true)}
-                          title="Share contact QR"
-                          className="mt-2.5 inline-flex items-center gap-1.5 px-3 py-1 rounded-full wood-glass-pill hover:bg-[#EF1E5A] text-[10px] font-semibold text-white transition-colors cursor-pointer shadow-xs"
-                        >
-                          <QrCode className="w-3 h-3 text-[var(--accent-secondary)]" />
-                          <span>Share Contact</span>
-                        </button>
+                      <div className="min-w-0">
+                        <div className="mb-1 truncate text-[11px] font-semibold text-[var(--accent-secondary)]">@{username}</div>
+                        <h2 className="font-editorial truncate text-3xl font-bold leading-none text-white">{displayName}</h2>
                       </div>
-
-                      <div className="flex flex-col items-end gap-1.5 shrink-0 max-w-[56%]">
-                        <LevelBadge level={userLevel} />
-
-                        {profession && (
-                          <span className="text-[11px] font-medium text-white/80 text-right leading-snug">
-                            {profession}
-                          </span>
-                        )}
-                      </div>
+                      <LevelBadge level={userLevel} />
                     </div>
-
+                    <div className="flex items-center justify-between gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setShowShareContactModal(true)}
+                        title="Share contact QR"
+                        className="inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 wood-glass-pill text-[11px] font-semibold leading-none text-white transition-colors hover:bg-[#EF1E5A]"
+                      >
+                        <QrCode className="h-3 w-3 text-[var(--accent-secondary)]" />
+                        <span>Share Contact</span>
+                      </button>
+                      {profession && <span className="min-w-0 text-right text-[11px] font-medium leading-none text-white/80">{profession}</span>}
+                    </div>
                   </div>
 
                   {/* Connected Platforms Compact Circular Badges (View-Only on Profile) */}
@@ -4305,7 +4220,7 @@ export default function App({ profile, client, onEditAccount, onManageAccount, o
 
                     {/* My Icebreakers & Persona Highlights */}
                     <div className="space-y-2.5 pt-1">
-                      <div className="flex items-center justify-between px-1">
+                      <div className={`flex items-center px-1 ${myCards.length === 0 ? 'flex-col gap-4 py-3' : 'justify-between gap-2'}`}>
                         <span className="text-[11px] font-semibold uppercase tracking-wider text-white/75">
                           My Icebreakers ({myCards.filter((c) => c.active).length} Live)
                         </span>
@@ -4319,10 +4234,12 @@ export default function App({ profile, client, onEditAccount, onManageAccount, o
                             setCustomVideoUrl('');
                             setShowAddIcebreakerModal(true);
                           }}
-                          className="px-3 py-1 rounded-full theme-cta-btn text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                          className={`flex items-center gap-1 rounded-full theme-cta-btn font-bold ${myCards.length === 0
+                            ? `px-7 py-3 text-sm ${!platforms.some(platform => platform.connected) ? 'first-icebreaker-cta' : ''}`
+                            : 'px-3 py-1 text-[10px]'}`}
                         >
-                          <Plus className="w-3 h-3" />
-                          <span>New Prompt</span>
+                          <Plus className={myCards.length === 0 ? 'h-4 w-4' : 'h-3 w-3'} />
+                          <span>Icebreaker</span>
                         </button>
                       </div>
 
@@ -5991,7 +5908,7 @@ export default function App({ profile, client, onEditAccount, onManageAccount, o
           )}
 
           {/* ==================== EDIT PROFILE & THEME SETTINGS MODAL ==================== */}
-          {showEditProfileModal && (
+          {showEditProfileModal && !showAccountDetails && (
             <div
               onClick={() => setShowEditProfileModal(false)}
               className="absolute inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-5 pt-14 pb-24"
@@ -6021,78 +5938,9 @@ export default function App({ profile, client, onEditAccount, onManageAccount, o
 
                 <div className="flex-1 overflow-y-auto no-scrollbar px-5 py-4 space-y-4">
                   <div className="grid grid-cols-2 gap-2">
-                    <button type="button" onClick={onEditAccount} className="wood-glass-pill rounded-xl px-3 py-2 text-xs font-semibold">Edit account details</button>
+                    <button type="button" onClick={() => setShowAccountDetails(true)} className="wood-glass-pill rounded-xl px-3 py-2 text-xs font-semibold">Edit account details</button>
                     <button type="button" onClick={onManageAccount} className="wood-glass-pill rounded-xl px-3 py-2 text-xs font-semibold">Manage account</button>
                   </div>
-                  <div className="flex items-center gap-3 p-3 rounded-2xl wood-glass-pill">
-                    <ProfileImage
-                      src={profilePhoto}
-                      alt={displayName}
-                      style={{
-                        objectPosition: `${photoCrop.x}% ${photoCrop.y}%`,
-                        transform: `scale(${Math.max(1.02, photoCrop.zoom)})`,
-                        transformOrigin: 'center top'
-                      }}
-                      className="w-14 h-14 rounded-2xl object-cover border border-white/25 shrink-0"
-                    />
-                    <div className="flex-1 space-y-1.5">
-                      <div className="flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          onClick={() => onEditAccount()}
-                          className="px-3 py-1.5 rounded-full wood-glass-pill-inner hover:bg-[#EF1E5A] text-[11px] font-semibold text-white flex items-center gap-1.5 cursor-pointer transition-colors"
-                        >
-                          <Camera className="w-3.5 h-3.5" />
-                          <span>Change Photo</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => profilePhoto ? openCropStudio('profile') : onEditAccount()}
-                          className="px-3 py-1.5 rounded-full wood-glass-pill-inner hover:bg-white/15 text-[11px] font-semibold text-white flex items-center gap-1.5 cursor-pointer transition-colors"
-                        >
-                          <Crop className="w-3.5 h-3.5" />
-                          <span>Crop 1:1</span>
-                        </button>
-                      </div>
-                      <p className="text-[10px] text-white/65 leading-snug">
-                        Use a clear solo photo of your face so people nearby can recognize you.
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Display Name & Profession */}
-                  <div className="space-y-2.5">
-                    <div>
-                      <label className="block text-[10px] font-semibold uppercase tracking-wider text-white/75 mb-1" htmlFor="profile-display-name">
-                        Display Name
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        id="profile-display-name"
-                        value={draftDisplayName}
-                        onChange={(e) => setDraftDisplayName(e.target.value)}
-                        style={{ backgroundColor: 'transparent' }}
-                        className="w-full px-3.5 py-2.5 rounded-2xl wood-glass-pill text-xs font-semibold text-white focus:outline-none focus:ring-1 focus:ring-white/45"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-[10px] font-semibold uppercase tracking-wider text-white/75 mb-1" htmlFor="profile-profession">
-                        Profession / Title
-                      </label>
-                      <input
-                        type="text"
-                        id="profile-profession"
-                        value={draftProfession}
-                        onChange={(e) => setDraftProfession(e.target.value)}
-                        style={{ backgroundColor: 'transparent' }}
-                        className="w-full px-3.5 py-2.5 rounded-2xl wood-glass-pill text-xs font-semibold text-white focus:outline-none focus:ring-1 focus:ring-white/45"
-                      />
-                    </div>
-                  </div>
-
                   {/* Connected Platforms for AI Icebreaker Aggregation */}
                   <div className="p-3.5 rounded-2xl wood-glass-pill space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
@@ -6231,6 +6079,16 @@ export default function App({ profile, client, onEditAccount, onManageAccount, o
                   </button>
                 </div>
               </form>
+            </div>
+          )}
+
+          {showEditProfileModal && showAccountDetails && (
+            <div className="absolute inset-0 z-[100] flex items-center justify-center bg-black/85 p-4 pb-24 pt-4 backdrop-blur-md" role="dialog" aria-label="Edit account details" onClick={() => setShowAccountDetails(false)}>
+              <ProfileSetup embedded profile={profile} onSave={async (values, crop) => {
+                await onSaveAccount(values, crop);
+                setShowAccountDetails(false);
+                triggerToast('Profile updated.');
+              }} onCancel={() => setShowAccountDetails(false)} />
             </div>
           )}
 
@@ -6678,146 +6536,6 @@ export default function App({ profile, client, onEditAccount, onManageAccount, o
               </div>
             );
           })()}
-
-          {/* ==================== 1:1 IMAGE CROP STUDIO MODAL ==================== */}
-          {showCropModal && (
-            <div
-              onClick={() => setShowCropModal(false)}
-              className="absolute inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-5"
-            >
-              <div
-                onClick={(e) => e.stopPropagation()}
-                className="w-full apple-glass-strong rounded-[30px] p-5 space-y-4 shadow-2xl"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--accent-secondary)]">
-                      1:1 Square Framing
-                    </span>
-                    <h3 className="font-editorial text-xl text-white">
-                      {cropTarget === 'customIcebreaker'
-                        ? 'Crop Icebreaker Image'
-                        : 'Crop Portrait'}
-                    </h3>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        cropTarget === 'customIcebreaker'
-                          ? customMediaInputRef.current?.click()
-                          : onEditAccount()
-                      }
-                      className="px-3 py-1.5 rounded-full wood-glass-pill hover:bg-[#EF1E5A] text-[11px] font-semibold text-white flex items-center gap-1.5 cursor-pointer transition-colors"
-                    >
-                      <Camera className="w-3.5 h-3.5" />
-                      <span>Change Photo</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setShowCropModal(false)}
-                      className="p-1.5 rounded-full wood-glass-pill hover:bg-[#EF1E5A] cursor-pointer"
-                    >
-                      <X className="w-4 h-4 text-white" />
-                    </button>
-                  </div>
-                </div>
-
-                <div
-                  onMouseDown={handleCropPointerDown}
-                  onMouseMove={handleCropPointerMove}
-                  onMouseUp={handleCropPointerUp}
-                  onMouseLeave={handleCropPointerUp}
-                  onTouchStart={handleCropPointerDown}
-                  onTouchMove={handleCropPointerMove}
-                  onTouchEnd={handleCropPointerUp}
-                  className="relative aspect-square w-full rounded-2xl overflow-hidden border border-white/25 bg-black/60 cursor-move select-none touch-none"
-                >
-                  <img
-                    src={
-                      cropTarget === 'customIcebreaker' && customImagePreview
-                        ? customImagePreview
-                        : profilePhoto
-                    }
-                    alt="Crop frame"
-                    draggable={false}
-                    style={{
-                      objectPosition: `${draftCrop.x}% ${draftCrop.y}%`,
-                      transform: `scale(${
-                        cropTarget === 'customIcebreaker'
-                          ? draftCrop.zoom
-                          : Math.max(1.02, draftCrop.zoom)
-                      })`,
-                      transformOrigin:
-                        cropTarget === 'customIcebreaker' ? 'center center' : 'center top'
-                    }}
-                    className="w-full h-full object-cover"
-                  />
-                  {cropTarget !== 'customIcebreaker' && (
-                    <div
-                      className="pointer-events-none absolute inset-x-0 bottom-0 h-[28%] flex items-end justify-center pb-2"
-                      style={{
-                        background:
-                          'linear-gradient(to bottom, rgba(0,0,0,0) 0%, rgba(20,21,24,0.72) 100%)',
-                        borderTop: '1px dashed rgba(255,255,255,0.28)'
-                      }}
-                    >
-                      <span className="text-[9px] font-semibold uppercase tracking-wider text-white/75">
-                        Profile Fade Zone (Keep Face Above)
-                      </span>
-                    </div>
-                  )}
-                  <div className="pointer-events-none absolute inset-0 grid grid-cols-3 grid-rows-3 border border-white/20">
-                    <div className="border-r border-b border-white/15" />
-                    <div className="border-r border-b border-white/15" />
-                    <div className="border-b border-white/15" />
-                    <div className="border-r border-b border-white/15" />
-                    <div className="border-r border-b border-white/15" />
-                    <div className="border-b border-white/15" />
-                    <div className="border-r border-white/15" />
-                    <div className="border-r border-white/15" />
-                    <div />
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-3 px-1">
-                  <ZoomOut className="w-4 h-4 text-white/70 shrink-0" />
-                  <input
-                    type="range"
-                    min="1"
-                    max="2.2"
-                    step="0.05"
-                    value={draftCrop.zoom}
-                    onChange={(e) =>
-                      setDraftCrop((prev) => ({
-                        ...prev,
-                        zoom: parseFloat(e.target.value)
-                      }))
-                    }
-                    className="flex-1 accent-[#EF1E5A] cursor-pointer"
-                  />
-                  <ZoomIn className="w-4 h-4 text-white/70 shrink-0" />
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowCropModal(false)}
-                    className="flex-1 py-2.5 rounded-full wood-glass-pill hover:bg-white/15 text-white/80 text-xs font-semibold cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleSaveCrop}
-                    className="flex-1 py-2.5 rounded-full theme-cta-btn text-xs font-semibold shadow-sm cursor-pointer"
-                  >
-                    Apply Framing
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
 
           {/* ==================== PROXIMITY MYSTERY GIFT POP-UP MODAL ==================== */}
           {activeGiftDrop && (

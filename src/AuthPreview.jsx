@@ -18,7 +18,6 @@ export default function AuthPreview() {
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const [registering, setRegistering] = useState(false);
-  const [editing, setEditing] = useState(false);
   const [managing, setManaging] = useState(false);
   const [providers, setProviders] = useState({});
   const [usernameLogin, setUsernameLogin] = useState(import.meta.env.VITE_HELLOW_USERNAME_LOGIN === 'true');
@@ -49,7 +48,6 @@ export default function AuthPreview() {
 
   useEffect(() => {
     setProfile(null);
-    setEditing(false);
     setManaging(false);
     setProfileError(false);
     if (!userId) return;
@@ -148,13 +146,12 @@ export default function AuthPreview() {
     setProfile(current => current?.id === userId ? { ...current, ...updates } : current);
   }
 
-  async function saveAccount(values) {
-    const { error } = await supabase.rpc('save_hellow_profile', values);
+  async function saveAccount(values, crop = null) {
+    const { error } = await supabase.rpc('save_hellow_profile_with_crop', { ...values, p_avatar_crop: crop });
     if (error) throw error;
     const { data, error: profileError } = await supabase.from('profiles').select(profileFields).eq('id', userId).single();
     if (profileError) throw profileError;
     setProfile(data);
-    setEditing(false);
   }
 
   async function manageAccount(action, confirmation) {
@@ -167,7 +164,6 @@ export default function AuthPreview() {
       return;
     }
 
-    setEditing(false);
     setManaging(false);
     if (action === 'deactivate') {
       setProfile(current => current?.id === userId ? { ...current, deactivated_at: new Date().toISOString(), connections_count: 0, points: 0 } : current);
@@ -199,14 +195,9 @@ export default function AuthPreview() {
     return (
       <Suspense fallback={<main className="min-h-screen bg-[#141518] p-6 text-white" role="status">Loading HELLOW…</main>}>
         {status && <p className="fixed inset-x-4 top-4 z-50 mx-auto max-w-sm rounded-xl bg-[#29293a] px-4 py-3 text-white" role="alert">{status}</p>}
-        <div inert={managing || editing}>
-          <App key={userId} profile={profile} client={supabase} onRefreshConnections={refreshConnections} onEditAccount={() => setEditing(true)} onManageAccount={() => setManaging(true)} onSaveProfile={saveProfile} onSignOut={signOut} signingOut={busy} />
+        <div inert={managing}>
+          <App key={userId} profile={profile} client={supabase} onRefreshConnections={refreshConnections} onSaveAccount={saveAccount} onManageAccount={() => setManaging(true)} onSaveProfile={saveProfile} onSignOut={signOut} signingOut={busy} />
         </div>
-        {editing && (
-          <div className="fixed inset-0 z-[150] overflow-y-auto" role="dialog" aria-modal="true" aria-label="Profile settings, account details">
-            <ProfileSetup profile={profile} onSave={saveAccount} onCancel={() => setEditing(false)} />
-          </div>
-        )}
         {accountDialog}
       </Suspense>
     );
