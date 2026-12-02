@@ -1,10 +1,11 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { createClient } from '@supabase/supabase-js';
 import ProfileSetup from './ProfileSetup.jsx';
+import AccountActions from './AccountActions.jsx';
 import { normalizeUsername } from './profileForm.js';
 
 const App = lazy(() => import('./App.jsx'));
-const profileFields = 'id, username, display_name, profession, avatar_url, avatar_crop, app_theme, celebration_style, points, connections_count, profile_details(contact_email, contact_phone, business_name, business_website, business_address)';
+const profileFields = 'id, username, display_name, profession, avatar_url, avatar_crop, app_theme, celebration_style, points, connections_count, deactivated_at, profile_details(contact_email, contact_phone, business_name, business_website, business_address)';
 const url = import.meta.env.VITE_SUPABASE_URL;
 const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 const supabase = url && key?.startsWith('sb_publishable_') ? createClient(url, key) : null;
@@ -18,6 +19,7 @@ export default function AuthPreview() {
   const [busy, setBusy] = useState(false);
   const [registering, setRegistering] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [managing, setManaging] = useState(false);
   const [providers, setProviders] = useState({});
   const [usernameLogin, setUsernameLogin] = useState(import.meta.env.VITE_HELLOW_USERNAME_LOGIN === 'true');
   const userId = session?.user.id;
@@ -48,6 +50,7 @@ export default function AuthPreview() {
   useEffect(() => {
     setProfile(null);
     setEditing(false);
+    setManaging(false);
     setProfileError(false);
     if (!userId) return;
     const request = new AbortController();
@@ -68,10 +71,10 @@ export default function AuthPreview() {
   }, [userId]);
 
   async function refreshConnections() {
-    const { data, error } = await supabase.from('profiles').select('connections_count').eq('id', userId).single();
+    const { data, error } = await supabase.from('profiles').select('connections_count, deactivated_at').eq('id', userId).single();
     if (error) throw error;
     setProfile(current => current?.id === userId
-      ? { ...current, connections_count: data.connections_count }
+      ? { ...current, ...data }
       : current);
   }
 
@@ -153,14 +156,52 @@ export default function AuthPreview() {
     setEditing(false);
   }
 
+  async function manageAccount(action, confirmation) {
+    const { error } = await supabase.rpc('hellow_account_action', { p_action: action, p_confirmation: confirmation });
+    if (error) throw error;
+
+    if (action === 'reactivate') {
+      setProfile(current => current?.id === userId ? { ...current, deactivated_at: null } : current);
+      setManaging(false);
+      return;
+    }
+
+    setEditing(false);
+    setManaging(false);
+    if (action === 'deactivate') {
+      setProfile(current => current?.id === userId ? { ...current, deactivated_at: new Date().toISOString(), connections_count: 0, points: 0 } : current);
+    }
+    const { error: signOutError } = await supabase.auth.signOut({ scope: 'local' });
+    if (signOutError && action === 'deactivate') return;
+    setSession(null);
+    setRegistering(false);
+    setStatus(action === 'delete' ? 'Your account was permanently deleted.' : 'Your account was deactivated.');
+  }
+
   if (profile?.id === userId && userId) {
+    if (profile.deactivated_at) {
+      return <AccountActions deactivated onAction={manageAccount} onSignOut={signOut} />;
+    }
+    const accountDialog = managing && (
+      <div className="fixed inset-0 z-[200] overflow-y-auto" role="dialog" aria-modal="true" aria-label="Manage account">
+        <AccountActions onAction={manageAccount} onClose={() => setManaging(false)} />
+      </div>
+    );
     if (!profile.profile_details || editing) {
-      return <ProfileSetup profile={profile} onSave={saveAccount} onCancel={editing ? () => setEditing(false) : undefined} onSignOut={signOut} />;
+      return <>
+        <div inert={managing}>
+          <ProfileSetup profile={profile} onSave={saveAccount} onCancel={editing ? () => setEditing(false) : undefined} onSignOut={signOut} onManageAccount={() => setManaging(true)} />
+        </div>
+        {accountDialog}
+      </>;
     }
     return (
       <Suspense fallback={<main className="min-h-screen bg-[#141518] p-6 text-white" role="status">Loading HELLOW…</main>}>
         {status && <p className="fixed inset-x-4 top-4 z-50 mx-auto max-w-sm rounded-xl bg-[#29293a] px-4 py-3 text-white" role="alert">{status}</p>}
-        <App key={userId} profile={profile} client={supabase} onRefreshConnections={refreshConnections} onEditAccount={() => setEditing(true)} onSaveProfile={saveProfile} onSignOut={signOut} signingOut={busy} />
+        <div inert={managing}>
+          <App key={userId} profile={profile} client={supabase} onRefreshConnections={refreshConnections} onEditAccount={() => setEditing(true)} onManageAccount={() => setManaging(true)} onSaveProfile={saveProfile} onSignOut={signOut} signingOut={busy} />
+        </div>
+        {accountDialog}
       </Suspense>
     );
   }

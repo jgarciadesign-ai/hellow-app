@@ -879,7 +879,7 @@ function parseVideoAttachment(rawUrl) {
   };
 }
 
-export default function App({ profile, client, onEditAccount, onRefreshConnections, onSaveProfile, onSignOut, signingOut }) {
+export default function App({ profile, client, onEditAccount, onManageAccount, onRefreshConnections, onSaveProfile, onSignOut, signingOut }) {
   const [previewMode, setPreviewMode] = useState('mobile');
   const [showIosModal, setShowIosModal] = useState(false);
 
@@ -4007,6 +4007,7 @@ export default function App({ profile, client, onEditAccount, onRefreshConnectio
                   </div>
 
                   <button type="button" onClick={onEditAccount} className="rounded-full border border-white/20 px-3 py-1.5 text-xs font-semibold">Edit account details</button>
+                  <button type="button" onClick={onManageAccount} className="ml-2 rounded-full border border-white/20 px-3 py-1.5 text-xs font-semibold">Manage account</button>
                   {profile.profile_details?.business_name && <p className="text-sm text-white/75">{profile.profile_details.business_name}</p>}
 
                   {/* Organized Identity Glass Card (Username, Name & Share Contact on Left; Level & Title on Right) */}

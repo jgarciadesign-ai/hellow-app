@@ -8,7 +8,7 @@ function Field({ label, ...props }) {
   return <label className="block text-sm">{label}<input className={inputClass} {...props} /></label>;
 }
 
-export default function ProfileSetup({ profile, onSave, onCancel, onSignOut }) {
+export default function ProfileSetup({ profile, onSave, onCancel, onSignOut, onManageAccount }) {
   const existing = profile.profile_details;
   const [avatar, setAvatar] = useState(profile.avatar_url);
   const [title, setTitle] = useState(profile.profession || '');
@@ -78,6 +78,7 @@ export default function ProfileSetup({ profile, onSave, onCancel, onSignOut }) {
           </fieldset>
           {error && <p role="alert" className="text-sm text-rose-300">{error}</p>}
           <button disabled={busy || checking} className="w-full rounded-xl bg-[var(--accent-primary)] px-4 py-2.5 font-semibold disabled:opacity-50">{busy ? 'Saving…' : 'Save profile'}</button>
+          <button type="button" disabled={busy} onClick={onManageAccount} className="mr-4 text-sm underline">Manage account</button>
           <button type="button" disabled={busy} onClick={onCancel || onSignOut} className="text-sm underline">{onCancel ? 'Cancel' : 'Sign out'}</button>
         </form>
       </section>
