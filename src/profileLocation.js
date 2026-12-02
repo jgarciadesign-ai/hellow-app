@@ -17,9 +17,10 @@ function readPosition() {
 export function formatAddress(place = {}, accuracy = Infinity) {
   const road = place.street || (place.type === 'street' ? place.name : '');
   const number = accuracy <= 100 ? place.housenumber : '';
+  const locality = ['city', 'locality', 'district'].includes(place.type) ? place.name : '';
   return {
     street: [number && road ? number : '', road].filter(Boolean).join(' '),
-    town: place.city || place.locality || place.district || place.county || ''
+    town: place.city || place.locality || locality || place.district || place.county || ''
   };
 }
 

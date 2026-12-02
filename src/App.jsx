@@ -3940,7 +3940,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                     </div>
                     {location ? (
                       <a className="block max-w-max text-[9px] text-white/70 underline" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a>
-                    ) : !locating && <p className="text-[10px] text-white/75">Uses Photon to look up your address. Only you see it in HELLOW.</p>}
+                    ) : !locating && <p className="text-[10px] text-white/75">Sends your device location to Photon for the lookup. Only you see the address in HELLOW.</p>}
                     {locationStatus && <p role="status" className="text-[11px] text-white/90">{locationStatus}</p>}
                   </div>
 
