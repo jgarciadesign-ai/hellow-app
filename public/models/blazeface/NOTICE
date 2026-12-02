@@ -1,0 +1,3 @@
+BlazeFace model by TensorFlow. Distributed under the Apache License, Version 2.0.
+Model and weights from https://tfhub.dev/tensorflow/tfjs-model/blazeface/1/default/1
+Upstream code and documentation: https://github.com/tensorflow/tfjs-models/tree/master/blazeface

@@ -51,6 +51,7 @@ export default function ProfileSetup({ profile, onSave, onCancel, onSignOut, onM
   return (
     <main data-theme="violet-crimson" className="min-h-svh bg-[var(--app-outer-bg)] px-5 py-8 text-white">
       <section className="mx-auto w-full max-w-lg rounded-3xl border border-white/15 bg-[var(--surface-top)] p-6 sm:p-8">
+        {existing && <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-[var(--accent-secondary)]">Profile settings</p>}
         <h1 className="mb-5 text-2xl font-semibold">{existing ? 'Edit account details' : 'Set up your HELLOW profile'}</h1>
         <form className="space-y-4" onSubmit={submit}>
           <Field label="Username" name="username" required maxLength={25} autoComplete="username" autoCapitalize="none" placeholder="@member" defaultValue={existing ? '@' + profile.username : ''} />
@@ -78,8 +79,8 @@ export default function ProfileSetup({ profile, onSave, onCancel, onSignOut, onM
           </fieldset>
           {error && <p role="alert" className="text-sm text-rose-300">{error}</p>}
           <button disabled={busy || checking} className="w-full rounded-xl bg-[var(--accent-primary)] px-4 py-2.5 font-semibold disabled:opacity-50">{busy ? 'Saving…' : 'Save profile'}</button>
-          <button type="button" disabled={busy} onClick={onManageAccount} className="mr-4 text-sm underline">Manage account</button>
-          <button type="button" disabled={busy} onClick={onCancel || onSignOut} className="text-sm underline">{onCancel ? 'Cancel' : 'Sign out'}</button>
+          {onManageAccount && <button type="button" disabled={busy} onClick={onManageAccount} className="mr-4 text-sm underline">Manage account</button>}
+          <button type="button" disabled={busy} onClick={onCancel || onSignOut} className="text-sm underline">{onCancel ? 'Back to profile settings' : 'Sign out'}</button>
         </form>
       </section>
     </main>

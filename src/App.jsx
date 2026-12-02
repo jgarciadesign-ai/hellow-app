@@ -1,3 +1,4 @@
+import LevelBadge from './LevelBadge.jsx';
 import React, { useState, useRef, useEffect } from 'react';
 import { getRewardOdds, getSocialLevelInfo } from './progression.js';
 import { wordCount } from './profileForm.js';
@@ -2253,6 +2254,11 @@ export default function App({ profile, client, onEditAccount, onManageAccount, o
     triggerToast('1:1 profile framing updated!');
   };
 
+  useEffect(() => {
+    setDisplayName(profile.display_name);
+    setProfession(profile.profession || '');
+  }, [profile.display_name, profile.profession]);
+
   const openEditProfile = () => {
     setDraftDisplayName(displayName);
     setDraftProfession(profession);
@@ -3091,7 +3097,7 @@ export default function App({ profile, client, onEditAccount, onManageAccount, o
                   type="button"
                   onClick={openEditProfile}
                   className="p-2 rounded-full wood-glass-pill hover:bg-[#EF1E5A]/80 text-white transition-all cursor-pointer"
-                  title="Edit Profile & Theme"
+                  title="Profile settings" aria-label="Profile settings"
                 >
                   <Settings className="w-4 h-4 text-white" />
                 </button>
@@ -4006,8 +4012,6 @@ export default function App({ profile, client, onEditAccount, onManageAccount, o
                     </span>
                   </div>
 
-                  <button type="button" onClick={onEditAccount} className="rounded-full border border-white/20 px-3 py-1.5 text-xs font-semibold">Edit account details</button>
-                  <button type="button" onClick={onManageAccount} className="ml-2 rounded-full border border-white/20 px-3 py-1.5 text-xs font-semibold">Manage account</button>
                   {profile.profile_details?.business_name && <p className="text-sm text-white/75">{profile.profile_details.business_name}</p>}
 
                   {/* Organized Identity Glass Card (Username, Name & Share Contact on Left; Level & Title on Right) */}
@@ -4035,27 +4039,7 @@ export default function App({ profile, client, onEditAccount, onManageAccount, o
                       </div>
 
                       <div className="flex flex-col items-end gap-1.5 shrink-0 max-w-[56%]">
-                        <div
-                          className={`px-3.5 py-2 rounded-2xl border shadow-md flex items-center gap-2.5 ${
-                            userLevel.isIconic
-                              ? 'bg-[var(--accent-primary)] text-[var(--accent-cta-text)] border-white'
-                              : 'wood-glass-pill text-white'
-                          }`}
-                        >
-                          <span className="text-2xl leading-none">{userLevel.emoji}</span>
-                          <div className="leading-tight">
-                            <div className="text-xs font-bold">{userLevel.title}</div>
-                            <div
-                              className={`text-[11px] font-semibold ${
-                                userLevel.isIconic
-                                  ? 'text-white/90'
-                                  : 'text-[var(--accent-secondary)]'
-                              }`}
-                            >
-                              Lvl {userLevel.degree} • {userLevel.count}
-                            </div>
-                          </div>
-                        </div>
+                        <LevelBadge level={userLevel} />
 
                         {profession && (
                           <span className="text-[11px] font-medium text-white/80 text-right leading-snug">
@@ -4065,44 +4049,6 @@ export default function App({ profile, client, onEditAccount, onManageAccount, o
                       </div>
                     </div>
 
-                    {/* Connections Level Progress Meter Inside Identity Glass */}
-                    <div className="pt-2.5 border-t border-white/15 space-y-1.5">
-                      <div className="flex items-center justify-between px-0.5">
-                        <span className="text-[10px] font-semibold uppercase tracking-wider text-white/75">
-                          Connections
-                        </span>
-                      </div>
-
-                      <div className="flex items-center gap-2.5">
-                        <span className="text-[11px] font-semibold text-white whitespace-nowrap shrink-0">
-                          {userLevel.count}
-                        </span>
-
-                        <div className="relative flex-1 h-5 rounded-full wood-glass-pill-inner overflow-hidden flex items-center justify-center px-2" role="progressbar" aria-label="Connections to next level" aria-valuenow={Math.floor(userLevel.progressPct)}>
-                          <div
-                            style={{
-                              width: `${userLevel.progressPct}%`,
-                              background:
-                                appTheme === 'violet-crimson'
-                                  ? 'linear-gradient(90deg, rgba(99, 102, 255, 0.85) 0%, rgba(239, 30, 90, 0.95) 100%)'
-                                  : appTheme === 'silver-azure'
-                                  ? 'linear-gradient(90deg, rgba(154, 154, 154, 0.9) 0%, rgba(0, 136, 204, 0.98) 100%)'
-                                  : 'linear-gradient(90deg, rgba(45, 106, 79, 0.9) 0%, rgba(149, 213, 178, 0.95) 100%)'
-                            }}
-                            className="absolute inset-y-0 left-0 rounded-full transition-all duration-500 ease-out"
-                          />
-                          <span className="relative z-10 text-[9px] font-semibold tracking-wider text-white/85 truncate pointer-events-none select-none">
-                            {userLevel.isIconic
-                              ? 'Max Level • Iconic Presence'
-                              : `${userLevel.remaining} to Level ${userLevel.nextLevelDegree} · ${userLevel.nextLevelTitle}`}
-                          </span>
-                        </div>
-
-                        <span className="text-[11px] font-semibold text-[var(--accent-secondary)] whitespace-nowrap shrink-0">
-                          {userLevel.isIconic ? '1000+' : userLevel.tierMax}
-                        </span>
-                      </div>
-                    </div>
                   </div>
 
                   {/* Connected Platforms Compact Circular Badges (View-Only on Profile) */}
@@ -6061,7 +6007,7 @@ export default function App({ profile, client, onEditAccount, onManageAccount, o
                       Persona Settings
                     </span>
                     <h3 className="font-editorial text-xl text-white">
-                      Edit Profile & Theme
+                      Profile settings
                     </h3>
                   </div>
                   <button
@@ -6074,6 +6020,10 @@ export default function App({ profile, client, onEditAccount, onManageAccount, o
                 </div>
 
                 <div className="flex-1 overflow-y-auto no-scrollbar px-5 py-4 space-y-4">
+                  <div className="grid grid-cols-2 gap-2">
+                    <button type="button" onClick={onEditAccount} className="wood-glass-pill rounded-xl px-3 py-2 text-xs font-semibold">Edit account details</button>
+                    <button type="button" onClick={onManageAccount} className="wood-glass-pill rounded-xl px-3 py-2 text-xs font-semibold">Manage account</button>
+                  </div>
                   <div className="flex items-center gap-3 p-3 rounded-2xl wood-glass-pill">
                     <ProfileImage
                       src={profilePhoto}
@@ -6261,7 +6211,6 @@ export default function App({ profile, client, onEditAccount, onManageAccount, o
                     </div>
                   </div>
 
-                  <button type="button" className="text-xs underline" onClick={onEditAccount}>Edit contact and business details</button>
                 </div>
 
                 {/* Sticky Footer Always Visible Above Bottom Menu */}

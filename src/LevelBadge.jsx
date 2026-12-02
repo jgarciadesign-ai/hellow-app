@@ -1,0 +1,49 @@
+import { useEffect, useRef, useState } from 'react';
+
+export default function LevelBadge({ level }) {
+  const [pinned, setPinned] = useState(false);
+  const badge = useRef(null);
+
+  useEffect(() => {
+    if (!pinned) return;
+    function dismiss(event) {
+      if (event.key === 'Escape' || (event.type === 'pointerdown' && !badge.current?.contains(event.target))) setPinned(false);
+    }
+    document.addEventListener('pointerdown', dismiss);
+    document.addEventListener('keydown', dismiss);
+    return () => {
+      document.removeEventListener('pointerdown', dismiss);
+      document.removeEventListener('keydown', dismiss);
+    };
+  }, [pinned]);
+
+  return (
+    <div className="level-badge-wrap" ref={badge} data-pinned={pinned}>
+      <button
+        type="button"
+        className="level-badge"
+        onClick={() => setPinned(value => !value)}
+        aria-expanded={pinned}
+        aria-controls="level-badge-details"
+        aria-label={`Level ${level.degree}, ${level.title}. Show connection progress`}
+        style={{ '--level-fill': `${level.progressPct}%`, '--level-liquid-opacity': level.progressPct ? 0.75 : 0 }}
+      >
+        <span className="level-badge-liquid" aria-hidden="true" />
+        <span className="level-badge-icon" aria-hidden="true">{level.emoji}</span>
+        <span className="level-badge-label">
+          <span>{level.title}</span>
+          <span className="level-badge-number">Level {level.degree}</span>
+        </span>
+      </button>
+      <div id="level-badge-details" className="level-badge-details">
+        <strong>{level.count.toLocaleString()} {level.count === 1 ? 'connection' : 'connections'}</strong>
+        {level.isIconic ? <span>Max level reached</span> : (
+          <>
+            <span>{level.remaining} to the next level</span>
+            <span>Level {level.nextLevelDegree} · {level.nextLevelTitle}</span>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

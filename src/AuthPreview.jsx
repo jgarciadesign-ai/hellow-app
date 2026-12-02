@@ -145,6 +145,7 @@ export default function AuthPreview() {
   async function saveProfile(updates) {
     const { error } = await supabase.from('profiles').update(updates).eq('id', userId).select('id').single();
     if (error) throw error;
+    setProfile(current => current?.id === userId ? { ...current, ...updates } : current);
   }
 
   async function saveAccount(values) {
@@ -187,10 +188,10 @@ export default function AuthPreview() {
         <AccountActions onAction={manageAccount} onClose={() => setManaging(false)} />
       </div>
     );
-    if (!profile.profile_details || editing) {
+    if (!profile.profile_details) {
       return <>
         <div inert={managing}>
-          <ProfileSetup profile={profile} onSave={saveAccount} onCancel={editing ? () => setEditing(false) : undefined} onSignOut={signOut} onManageAccount={() => setManaging(true)} />
+          <ProfileSetup profile={profile} onSave={saveAccount} onSignOut={signOut} onManageAccount={() => setManaging(true)} />
         </div>
         {accountDialog}
       </>;
@@ -198,9 +199,14 @@ export default function AuthPreview() {
     return (
       <Suspense fallback={<main className="min-h-screen bg-[#141518] p-6 text-white" role="status">Loading HELLOW…</main>}>
         {status && <p className="fixed inset-x-4 top-4 z-50 mx-auto max-w-sm rounded-xl bg-[#29293a] px-4 py-3 text-white" role="alert">{status}</p>}
-        <div inert={managing}>
+        <div inert={managing || editing}>
           <App key={userId} profile={profile} client={supabase} onRefreshConnections={refreshConnections} onEditAccount={() => setEditing(true)} onManageAccount={() => setManaging(true)} onSaveProfile={saveProfile} onSignOut={signOut} signingOut={busy} />
         </div>
+        {editing && (
+          <div className="fixed inset-0 z-[150] overflow-y-auto" role="dialog" aria-modal="true" aria-label="Profile settings, account details">
+            <ProfileSetup profile={profile} onSave={saveAccount} onCancel={() => setEditing(false)} />
+          </div>
+        )}
         {accountDialog}
       </Suspense>
     );

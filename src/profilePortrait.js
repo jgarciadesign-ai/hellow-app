@@ -1,23 +1,22 @@
 let modelPromise;
 
-function loadScript(url) {
-  return new Promise((resolve, reject) => {
-    const script = document.createElement('script');
-    script.src = url;
-    script.onload = resolve;
-    script.onerror = reject;
-    document.head.append(script);
-  });
-}
-
 function faceModel() {
   modelPromise ??= (async () => {
-    if (!window.tf) await loadScript('https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.20.0/dist/tf.min.js');
-    if (!window.blazeface) await loadScript('https://cdn.jsdelivr.net/npm/@tensorflow-models/blazeface@0.1.0/dist/blazeface.min.js');
-    return window.blazeface.load({ maxFaces: 6, scoreThreshold: 0.65 });
+    const [tf, blazeface] = await Promise.all([
+      import('@tensorflow/tfjs-core'),
+      import('@tensorflow-models/blazeface'),
+      import('@tensorflow/tfjs-backend-cpu')
+    ]);
+    await tf.setBackend('cpu');
+    await tf.ready();
+    return blazeface.load({
+      modelUrl: `${import.meta.env.BASE_URL}models/blazeface/model.json`,
+      maxFaces: 6,
+      scoreThreshold: 0.65
+    });
   })().catch(() => {
     modelPromise = null;
-    throw new Error('Photo checking is temporarily unavailable. Try again or add a photo later.');
+    throw new Error('Photo checking couldn’t start. Reload the page and try again.');
   });
   return modelPromise;
 }
@@ -30,7 +29,11 @@ export async function preparePortrait(file) {
   try {
     const image = new Image();
     image.src = objectUrl;
-    await image.decode();
+    try {
+      await image.decode();
+    } catch {
+      throw new Error('This photo couldn’t be opened. Try another JPEG, PNG or WebP file.');
+    }
     const canvas = document.createElement('canvas');
     const scale = Math.min(1, 640 / Math.max(image.width, image.height));
     canvas.width = Math.max(1, Math.round(image.width * scale));
