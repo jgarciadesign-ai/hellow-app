@@ -1,4 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { getRewardOdds, getSocialLevelInfo } from './progression.js';
+import { wordCount } from './profileForm.js';
+import ConnectionsPanel from './ConnectionsPanel.jsx';
+import ContactCard from './ContactCard.jsx';
 import {
   Radar,
   Sparkles,
@@ -231,7 +235,7 @@ const IMPACT_SIGNAL_DROPS_POOL = [
   }
 ];
 
-function generateImpactSignalDrops(seedOffset = 0) {
+function generateImpactSignalDrops(seedOffset = 0, level = 1) {
   // Spawn 3 tiered-distance Partner Signal Beacons:
   // 0: Open Point (4 ft away — within the 5 ft open threshold)
   // 1: Mid-Range (~40m / 130 ft away - reveals Category + Rarity glow)
@@ -242,9 +246,12 @@ function generateImpactSignalDrops(seedOffset = 0) {
     { distanceFt: 610, distanceMeters: 185, walkMins: 3, radiusPct: 30.5, baseAngle: 315 }
   ];
 
+  const odds = getRewardOdds(level);
   return presets.map((preset, idx) => {
-    const poolIdx = (seedOffset + idx) % IMPACT_SIGNAL_DROPS_POOL.length;
-    const signal = IMPACT_SIGNAL_DROPS_POOL[poolIdx];
+    const roll = Math.random() * 100;
+    const rarity = roll < odds.Epic ? 'Epic' : roll < odds.Epic + odds.Rare ? 'Rare' : 'Common';
+    const pool = IMPACT_SIGNAL_DROPS_POOL.filter(option => option.rarity === rarity);
+    const signal = pool[(seedOffset + idx) % pool.length];
     const angle = (preset.baseAngle + seedOffset * 47) * (Math.PI / 180);
 
     return {
@@ -819,69 +826,6 @@ function PlatformLogo({ id, className = 'w-4 h-4' }) {
   }
 }
 
-// 11-Tier Social Connection Progression System (Levels 1–11 up to 1,000 connections, then Iconic Presence)
-const SOCIAL_LEVEL_TIERS = [
-  { level: 1, name: 'Wallflower', emoji: '🌱' },
-  { level: 2, name: 'Acquaintance', emoji: '👋' },
-  { level: 3, name: 'Regular', emoji: '☕' },
-  { level: 4, name: 'Mingler', emoji: '🥂' },
-  { level: 5, name: 'Conversationalist', emoji: '💬' },
-  { level: 6, name: 'Social Butterfly', emoji: '🦋' },
-  { level: 7, name: 'Networker', emoji: '🔗' },
-  { level: 8, name: 'Icebreaker', emoji: '🧊' },
-  { level: 9, name: 'Storyteller', emoji: '📖' },
-  { level: 10, name: 'Charmer', emoji: '✨' },
-  { level: 11, name: 'Life-of-the-Party', emoji: '🪩' }
-];
-
-function getSocialLevelInfo(totalConnections) {
-  const safeCount = Math.max(0, totalConnections);
-  if (safeCount >= 1000) {
-    return {
-      title: 'Iconic Presence',
-      emoji: '👑',
-      degree: 12,
-      isIconic: true,
-      count: safeCount,
-      tierMin: 1000,
-      tierMax: 1000,
-      nextLevelDegree: 12,
-      nextLevelTitle: 'Iconic Presence',
-      progressPct: 100
-    };
-  }
-
-  const tierSpan = 1000 / SOCIAL_LEVEL_TIERS.length;
-  const tierIndex = Math.min(
-    SOCIAL_LEVEL_TIERS.length - 1,
-    Math.floor(safeCount / tierSpan)
-  );
-  const tier = SOCIAL_LEVEL_TIERS[tierIndex] || SOCIAL_LEVEL_TIERS[0];
-  const nextTier = SOCIAL_LEVEL_TIERS[tierIndex + 1];
-  const tierMin = Math.round(tierIndex * tierSpan);
-  const tierMax =
-    tierIndex === SOCIAL_LEVEL_TIERS.length - 1
-      ? 1000
-      : Math.round((tierIndex + 1) * tierSpan);
-  const progressPct = Math.min(
-    100,
-    Math.max(4, Math.round(((safeCount - tierMin) / Math.max(1, tierMax - tierMin)) * 100))
-  );
-
-  return {
-    title: tier.name,
-    emoji: tier.emoji,
-    degree: tier.level,
-    isIconic: false,
-    count: safeCount,
-    tierMin,
-    tierMax,
-    nextLevelDegree: nextTier ? nextTier.level : 12,
-    nextLevelTitle: nextTier ? nextTier.name : 'Iconic Presence',
-    progressPct
-  };
-}
-
 function parseVideoAttachment(rawUrl) {
   const trimmed = (rawUrl || '').trim();
   if (!trimmed) return null;
@@ -935,7 +879,7 @@ function parseVideoAttachment(rawUrl) {
   };
 }
 
-export default function App({ profile, onSaveProfile, onSignOut, signingOut }) {
+export default function App({ profile, client, onEditAccount, onRefreshConnections, onSaveProfile, onSignOut, signingOut }) {
   const [previewMode, setPreviewMode] = useState('mobile');
   const [showIosModal, setShowIosModal] = useState(false);
 
@@ -980,7 +924,6 @@ export default function App({ profile, onSaveProfile, onSignOut, signingOut }) {
   const [pendingConnectPeer, setPendingConnectPeer] = useState(null);
   const [showAddConversationModal, setShowAddConversationModal] = useState(false);
   const [showQuickConnectSheet, setShowQuickConnectSheet] = useState(false);
-  const [quickConnectQuery, setQuickConnectQuery] = useState('');
   const [pointsPopups, setPointsPopups] = useState([]);
   const [tapHandshakePeer, setTapHandshakePeer] = useState(null);
   const [isSimulatingPhoneTap, setIsSimulatingPhoneTap] = useState(false);
@@ -1005,7 +948,7 @@ export default function App({ profile, onSaveProfile, onSignOut, signingOut }) {
 
   // Impact.com Partner Signal Inspect Mechanic (Silhouette, Rarity Glow, Tiered Reveal & Consolation Refund)
   const [impactSignalDrops, setImpactSignalDrops] = useState(() =>
-    generateImpactSignalDrops(1)
+    generateImpactSignalDrops(1, getSocialLevelInfo(profile.connections_count).degree)
   );
   const [userGpsCoords, setUserGpsCoords] = useState({
     lat: 42.4184,
@@ -1214,7 +1157,7 @@ export default function App({ profile, onSaveProfile, onSignOut, signingOut }) {
     setDailyAreaScansLeft(0);
     const nextSeed = mapRewardSeed + 2;
     setMapRewardSeed(nextSeed);
-    setImpactSignalDrops(generateImpactSignalDrops(nextSeed));
+    setImpactSignalDrops(generateImpactSignalDrops(nextSeed, userLevel.degree));
     setInspectedSignalDropId(null);
     setCaughtImpactReward(null);
     triggerToast('Daily Area Scan complete (0/1 left today) — new signal silhouettes found!');
@@ -1625,31 +1568,21 @@ export default function App({ profile, onSaveProfile, onSignOut, signingOut }) {
   const username = profile.username;
   const [displayName, setDisplayName] = useState(profile.display_name);
   const [profession, setProfession] = useState(profile.profession || '');
-  const [contactPhone, setContactPhone] = useState('');
-  const [contactWorkEmail, setContactWorkEmail] = useState('');
-  const [contactAddress, setContactAddress] = useState('');
-  const [userConnectionsCount, setUserConnectionsCount] = useState(profile.connections_count);
+  const userConnectionsCount = profile.connections_count;
   const [showEditProfileModal, setShowEditProfileModal] = useState(false);
   const [draftDisplayName, setDraftDisplayName] = useState(profile.display_name);
   const [draftProfession, setDraftProfession] = useState(profile.profession || '');
-  const [draftContactPhone, setDraftContactPhone] = useState('');
-  const [draftContactWorkEmail, setDraftContactWorkEmail] = useState('');
-  const [draftContactAddress, setDraftContactAddress] = useState('');
   const [showAddIcebreakerModal, setShowAddIcebreakerModal] = useState(false);
   const [showShareContactModal, setShowShareContactModal] = useState(false);
 
-  const [profilePhoto, setProfilePhoto] = useState(
-    profile.avatar_url
-  );
+  const profilePhoto = profile.avatar_url;
   const [photoCrop, setPhotoCrop] = useState(profile.avatar_crop || DEFAULT_AVATAR_CROP);
-  const [photoFaceCheck, setPhotoFaceCheck] = useState(null);
   const [showCropModal, setShowCropModal] = useState(false);
   const [cropTarget, setCropTarget] = useState('profile');
   const [customImageCrop, setCustomImageCrop] = useState({ zoom: 1.0, x: 50, y: 50 });
   const [draftCrop, setDraftCrop] = useState({ zoom: 1.05, x: 50, y: 18 });
   const [isDraggingCrop, setIsDraggingCrop] = useState(false);
   const [cropDragStart, setCropDragStart] = useState({ x: 0, y: 0 });
-  const photoInputRef = useRef(null);
 
   const [platforms, setPlatforms] = useState(SOCIAL_PLATFORMS);
   const [platformPrompt, setPlatformPrompt] = useState(null);
@@ -1759,29 +1692,6 @@ export default function App({ profile, onSaveProfile, onSignOut, signingOut }) {
       });
     }
   });
-
-  const normalizedQuickQuery = quickConnectQuery.trim().toLowerCase().replace(/^@/, '');
-  const quickConnectPeers = normalizedQuickQuery
-    ? visiblePeers
-        .filter(
-          (p) =>
-            p.name.toLowerCase().includes(normalizedQuickQuery) ||
-            p.username.toLowerCase().includes(normalizedQuickQuery)
-        )
-        .sort((a, b) => {
-          const aStarts =
-            a.name.toLowerCase().startsWith(normalizedQuickQuery) ||
-            a.username.toLowerCase().startsWith(normalizedQuickQuery)
-              ? 0
-              : 1;
-          const bStarts =
-            b.name.toLowerCase().startsWith(normalizedQuickQuery) ||
-            b.username.toLowerCase().startsWith(normalizedQuickQuery)
-              ? 0
-              : 1;
-          return aStarts - bStarts || a.distanceFt - b.distanceFt;
-        })
-    : visiblePeers;
 
   const focusedMapPeer =
     visiblePeers.find((p) => p.id === focusedMapPeerId) || visiblePeers[0] || null;
@@ -1985,7 +1895,6 @@ export default function App({ profile, onSaveProfile, onSignOut, signingOut }) {
       sharedSeconds: 0
     });
     setPoints((p) => p + 50);
-    setUserConnectionsCount((c) => c + 1);
     triggerCelebration(connectionConfirmationSound, peer.name);
     const celebrationLabelMap = {
       confetti: 'Confetti',
@@ -2011,7 +1920,6 @@ export default function App({ profile, onSaveProfile, onSignOut, signingOut }) {
       sharedSeconds: prev.sharedSeconds || 0
     }));
     setPoints((p) => p + 50);
-    setUserConnectionsCount((c) => c + 1);
     setActiveSharedScreen((prev) =>
       prev
         ? {
@@ -2300,287 +2208,6 @@ export default function App({ profile, onSaveProfile, onSignOut, signingOut }) {
     triggerToast(`Disconnected ${target.name} from your Persona.`);
   };
 
-  const loadNeuralFaceDetector = () => {
-    if (typeof window === 'undefined') return Promise.resolve(null);
-    if (window.__hellowBlazeFaceModel) {
-      return Promise.resolve(window.__hellowBlazeFaceModel);
-    }
-    if (window.__hellowBlazeFacePromise) {
-      return window.__hellowBlazeFacePromise;
-    }
-
-    const loadScript = (src) =>
-      new Promise((resolve, reject) => {
-        const existing = document.querySelector(`script[src="${src}"]`);
-        if (existing) {
-          if (existing.dataset.loaded === 'true') return resolve();
-          existing.addEventListener('load', () => resolve());
-          existing.addEventListener('error', () => reject(new Error('Script failed')));
-          return;
-        }
-        const s = document.createElement('script');
-        s.src = src;
-        s.async = true;
-        s.crossOrigin = 'anonymous';
-        s.onload = () => {
-          s.dataset.loaded = 'true';
-          resolve();
-        };
-        s.onerror = () => reject(new Error(`Failed to load ${src}`));
-        document.head.appendChild(s);
-      });
-
-    window.__hellowBlazeFacePromise = (async () => {
-      try {
-        if (!window.tf) {
-          await loadScript('https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.20.0/dist/tf.min.js');
-        }
-        if (!window.blazeface) {
-          await loadScript('https://cdn.jsdelivr.net/npm/@tensorflow-models/blazeface@0.1.0/dist/blazeface.min.js');
-        }
-        if (window.blazeface) {
-          const model = await window.blazeface.load({ maxFaces: 8, scoreThreshold: 0.62 });
-          window.__hellowBlazeFaceModel = model;
-          return model;
-        }
-      } catch {
-        // Fallback cleanly if offline or blocked by CSP
-      }
-      return null;
-    })();
-
-    return window.__hellowBlazeFacePromise;
-  };
-
-  const analyzeUploadedPortrait = (dataUrl) => {
-    const img = new Image();
-    img.onload = async () => {
-      try {
-        // 1. Real Neural Human Face Detector (BlazeFace TFJS — ignores blurry trees, pets, graphics & objects)
-        const neuralModel = await loadNeuralFaceDetector();
-        if (neuralModel) {
-          const predictions = await neuralModel.estimateFaces(img, false);
-          const validFaces = (predictions || []).filter((pred) => {
-            const prob = Array.isArray(pred.probability)
-              ? pred.probability[0]
-              : pred.probability ?? 0;
-            if (prob < 0.68) return false;
-            const [x1, y1] = pred.topLeft;
-            const [x2, y2] = pred.bottomRight;
-            const boxW = Math.abs(x2 - x1);
-            const boxH = Math.abs(y2 - y1);
-            // Ignore tiny background passersby (< 6% of image width)
-            return boxW >= img.width * 0.06 && boxH >= img.height * 0.06;
-          });
-
-          if (validFaces.length > 1) {
-            setPhotoFaceCheck({
-              status: 'warning',
-              message: `Seems like there are more people inside your frame (${validFaces.length} faces detected). We recommend solo face framing so people nearby can find you.`
-            });
-            return;
-          }
-          if (validFaces.length === 0) {
-            setPhotoFaceCheck({
-              status: 'warning',
-              message:
-                "No human face detected — avoid graphics, animals, or objects and upload a clear solo face photo so people nearby can recognize you."
-            });
-            return;
-          }
-          setPhotoFaceCheck(null);
-          return;
-        }
-
-        // 2. Native Browser FaceDetector API fallback
-        if (typeof window !== 'undefined' && 'FaceDetector' in window) {
-          try {
-            const detector = new window.FaceDetector({ fastMode: false, maxDetectedFaces: 8 });
-            const faces = await detector.detect(img);
-            if (faces.length > 1) {
-              setPhotoFaceCheck({
-                status: 'warning',
-                message: `Seems like there are more people inside your frame (${faces.length} faces detected). We recommend solo face framing so people nearby can find you.`
-              });
-              return;
-            }
-            if (faces.length === 0) {
-              setPhotoFaceCheck({
-                status: 'warning',
-                message:
-                  "No human face detected — upload a solo photo of your face so people nearby can recognize you."
-              });
-              return;
-            }
-            setPhotoFaceCheck(null);
-            return;
-          } catch {
-            // Fall through to 2D connected-component portrait analyzer
-          }
-        }
-
-        // 3. 2D Connected-Component Face-Blob Fallback (ignores blurry background foliage & flat graphics)
-        const canvas = document.createElement('canvas');
-        const size = 96;
-        canvas.width = size;
-        canvas.height = size;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return;
-        ctx.drawImage(img, 0, 0, size, size);
-        const { data } = ctx.getImageData(0, 0, size, size);
-
-        const mask = new Uint8Array(size * size);
-        const visited = new Uint8Array(size * size);
-        let flatColorTransitions = 0;
-
-        for (let y = 4; y < size - 4; y++) {
-          for (let x = 4; x < size - 4; x++) {
-            const idx = (y * size + x) * 4;
-            const r = data[idx];
-            const g = data[idx + 1];
-            const b = data[idx + 2];
-
-            // Measure local pixel contrast to reject flat vector graphics/cartoons
-            const rightIdx = (y * size + (x + 1)) * 4;
-            const diff =
-              Math.abs(r - data[rightIdx]) +
-              Math.abs(g - data[rightIdx + 1]) +
-              Math.abs(b - data[rightIdx + 2]);
-            if (diff === 0) flatColorTransitions++;
-
-            // Strict YCbCr skin-chrominance gate (excludes autumn leaves, wood & foliage)
-            const cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
-            const cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
-            const isHumanSkin =
-              r > 55 &&
-              g > 32 &&
-              b > 18 &&
-              r > g &&
-              g >= b * 0.88 &&
-              cr >= 134 &&
-              cr <= 173 &&
-              cb >= 77 &&
-              cb <= 126;
-
-            if (isHumanSkin) {
-              mask[y * size + x] = 1;
-            }
-          }
-        }
-
-        const isGraphicOrCartoon = flatColorTransitions / (size * size) > 0.52;
-        if (isGraphicOrCartoon) {
-          setPhotoFaceCheck({
-            status: 'warning',
-            message:
-              'This looks like a graphic or illustration — upload a real solo photo of your face so people nearby can recognize you.'
-          });
-          return;
-        }
-
-        // Find contiguous 2D blobs that match realistic human head aspect ratio & minimum size
-        const faceBlobs = [];
-        const queue = new Int32Array(size * size);
-
-        for (let y = 6; y < size - 12; y++) {
-          for (let x = 6; x < size - 6; x++) {
-            const start = y * size + x;
-            if (!mask[start] || visited[start]) continue;
-
-            let head = 0;
-            let tail = 0;
-            queue[tail++] = start;
-            visited[start] = 1;
-
-            let minX = x;
-            let maxX = x;
-            let minY = y;
-            let maxY = y;
-            let area = 0;
-
-            while (head < tail) {
-              const curr = queue[head++];
-              const cx = curr % size;
-              const cy = (curr - cx) / size;
-              area++;
-              if (cx < minX) minX = cx;
-              if (cx > maxX) maxX = cx;
-              if (cy < minY) minY = cy;
-              if (cy > maxY) maxY = cy;
-
-              const neighbors = [curr - 1, curr + 1, curr - size, curr + size];
-              for (let n = 0; n < 4; n++) {
-                const nb = neighbors[n];
-                if (nb >= 0 && nb < size * size && mask[nb] && !visited[nb]) {
-                  visited[nb] = 1;
-                  queue[tail++] = nb;
-                }
-              }
-            }
-
-            const w = maxX - minX + 1;
-            const h = maxY - minY + 1;
-            const aspect = h / Math.max(1, w);
-            const fillRatio = area / Math.max(1, w * h);
-
-            // Real face/head regions are compact ovals (not scattered blurry tree bokeh)
-            if (
-              area >= 48 &&
-              w >= 7 &&
-              h >= 8 &&
-              aspect >= 0.65 &&
-              aspect <= 2.3 &&
-              fillRatio >= 0.36
-            ) {
-              faceBlobs.push({ area, minX, maxX, minY, maxY });
-            }
-          }
-        }
-
-        if (faceBlobs.length === 0) {
-          setPhotoFaceCheck({
-            status: 'warning',
-            message:
-              'This looks like an object, animal, or scene — we recommend solo face framing so people nearby can find you.'
-          });
-        } else if (faceBlobs.length >= 2) {
-          setPhotoFaceCheck({
-            status: 'warning',
-            message:
-              'Seems like there are more people inside your frame. We recommend solo face framing so people nearby can find you.'
-          });
-        } else {
-          setPhotoFaceCheck(null);
-        }
-      } catch {
-        setPhotoFaceCheck(null);
-      }
-    };
-    img.src = dataUrl;
-  };
-
-  const handlePhotoUpload = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setProfilePhoto(reader.result);
-        const initialCrop = { zoom: 1.05, x: 50, y: 0 };
-        setCropTarget('profile');
-        setPhotoCrop(initialCrop);
-        setDraftCrop(initialCrop);
-        setPhotoFaceCheck({
-          status: 'checking',
-          message: 'Checking portrait framing...'
-        });
-        analyzeUploadedPortrait(reader.result);
-        setShowCropModal(true);
-      }
-    };
-    reader.readAsDataURL(file);
-  };
-
   const openCropStudio = (target = 'profile') => {
     setCropTarget(target);
     setDraftCrop(target === 'customIcebreaker' ? { ...customImageCrop } : { ...photoCrop });
@@ -2629,9 +2256,6 @@ export default function App({ profile, onSaveProfile, onSignOut, signingOut }) {
   const openEditProfile = () => {
     setDraftDisplayName(displayName);
     setDraftProfession(profession);
-    setDraftContactPhone(contactPhone);
-    setDraftContactWorkEmail(contactWorkEmail);
-    setDraftContactAddress(contactAddress);
     setDraftAppTheme(appTheme);
     setDraftCelebrationStyle(celebrationStyle);
     setShowEditProfileModal(true);
@@ -2643,6 +2267,10 @@ export default function App({ profile, onSaveProfile, onSignOut, signingOut }) {
     if (savingProfile) return;
     const cleanedDisplay = draftDisplayName.trim() || profile.display_name;
     const cleanedProfession = draftProfession.trim();
+    if (wordCount(cleanedProfession) > 5) {
+      triggerToast('Your professional title can have up to five words.');
+      return;
+    }
     setSavingProfile(true);
     try {
       await onSaveProfile({
@@ -2659,9 +2287,6 @@ export default function App({ profile, onSaveProfile, onSignOut, signingOut }) {
     }
     setDisplayName(cleanedDisplay);
     setProfession(cleanedProfession);
-    setContactPhone(draftContactPhone.trim());
-    setContactWorkEmail(draftContactWorkEmail.trim());
-    setContactAddress(draftContactAddress.trim());
     setAppTheme(draftAppTheme);
     setCelebrationStyle(draftCelebrationStyle);
     setShowEditProfileModal(false);
@@ -2747,41 +2372,6 @@ export default function App({ profile, onSaveProfile, onSignOut, signingOut }) {
     setRsvpedEventIds((prev) => [...prev, createdEvent.id]);
     setShowCreateEventModal(false);
     triggerToast(`Published "${createdEvent.title}" under HELLOW Events!`);
-  };
-
-  const buildVCardString = () => {
-    const lines = [
-      'BEGIN:VCARD',
-      'VERSION:3.0',
-      `FN:${displayName} (@${username})`,
-      `N:${displayName};;;;`,
-      `NICKNAME:${username}`,
-      profession ? `TITLE:${profession}` : '',
-      contactPhone ? `TEL;TYPE=CELL,VOICE:${contactPhone}` : '',
-      contactWorkEmail ? `EMAIL;TYPE=WORK,INTERNET:${contactWorkEmail}` : '',
-      contactAddress ? `ADR;TYPE=WORK:;;${contactAddress};;;;` : '',
-      `NOTE:Connected via HELLOW (@${username})`,
-      'END:VCARD'
-    ].filter(Boolean);
-    return lines.join('\n');
-  };
-
-  const handleDownloadVCard = () => {
-    try {
-      const vcardText = buildVCardString();
-      const blob = new Blob([vcardText], { type: 'text/vcard;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `${displayName.toLowerCase().replace(/\s+/g, '_')}_hellow.vcf`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
-      triggerToast(`Downloaded ${displayName}'s .vcf Contact Card!`);
-    } catch {
-      triggerToast('The contact card could not be saved. Try again.');
-    }
   };
 
   const filteredRewards =
@@ -4347,13 +3937,6 @@ export default function App({ profile, onSaveProfile, onSignOut, signingOut }) {
             {/* ==================== TAB 2: MY PERSONA & AI SYNC ==================== */}
             {activeTab === 'persona' && (
               <div className="space-y-4">
-                <input
-                  ref={photoInputRef}
-                  type="file"
-                  accept="image/*"
-                  onChange={handlePhotoUpload}
-                  className="hidden"
-                />
 
                     {/* Full-Bleed 1:1 Square Editorial Portrait Hero with Lower Seamless Edge Dissolve */}
                 <div className="relative -mx-5 mt-0 aspect-square w-[calc(100%+2.5rem)] overflow-hidden select-none bg-[var(--surface-top)]">
@@ -4423,6 +4006,9 @@ export default function App({ profile, onSaveProfile, onSignOut, signingOut }) {
                     </span>
                   </div>
 
+                  <button type="button" onClick={onEditAccount} className="rounded-full border border-white/20 px-3 py-1.5 text-xs font-semibold">Edit account details</button>
+                  {profile.profile_details?.business_name && <p className="text-sm text-white/75">{profile.profile_details.business_name}</p>}
+
                   {/* Organized Identity Glass Card (Username, Name & Share Contact on Left; Level & Title on Right) */}
                   <div className="apple-glass-strong rounded-[26px] p-4 space-y-3">
                     <div className="flex items-start justify-between gap-3">
@@ -4439,7 +4025,7 @@ export default function App({ profile, onSaveProfile, onSignOut, signingOut }) {
                         <button
                           type="button"
                           onClick={() => setShowShareContactModal(true)}
-                          title="Save contact card"
+                          title="Share contact QR"
                           className="mt-2.5 inline-flex items-center gap-1.5 px-3 py-1 rounded-full wood-glass-pill hover:bg-[#EF1E5A] text-[10px] font-semibold text-white transition-colors cursor-pointer shadow-xs"
                         >
                           <QrCode className="w-3 h-3 text-[var(--accent-secondary)]" />
@@ -4491,7 +4077,7 @@ export default function App({ profile, onSaveProfile, onSignOut, signingOut }) {
                           {userLevel.count}
                         </span>
 
-                        <div className="relative flex-1 h-5 rounded-full wood-glass-pill-inner overflow-hidden flex items-center justify-center px-2">
+                        <div className="relative flex-1 h-5 rounded-full wood-glass-pill-inner overflow-hidden flex items-center justify-center px-2" role="progressbar" aria-label="Connections to next level" aria-valuenow={Math.floor(userLevel.progressPct)}>
                           <div
                             style={{
                               width: `${userLevel.progressPct}%`,
@@ -4507,7 +4093,7 @@ export default function App({ profile, onSaveProfile, onSignOut, signingOut }) {
                           <span className="relative z-10 text-[9px] font-semibold tracking-wider text-white/85 truncate pointer-events-none select-none">
                             {userLevel.isIconic
                               ? 'Max Level • Iconic Presence'
-                              : `Lvl ${userLevel.nextLevelDegree} • ${userLevel.nextLevelTitle}`}
+                              : `${userLevel.remaining} to Level ${userLevel.nextLevelDegree} · ${userLevel.nextLevelTitle}`}
                           </span>
                         </div>
 
@@ -4582,8 +4168,7 @@ export default function App({ profile, onSaveProfile, onSignOut, signingOut }) {
                             <button
                               type="button"
                               onClick={() => {
-                                setQuickConnectQuery('');
-                                setShowQuickConnectSheet(true);
+                                            setShowQuickConnectSheet(true);
                               }}
                               className="px-2.5 py-1 rounded-full wood-glass-pill-inner hover:bg-[#EF1E5A] text-[10px] font-semibold text-white flex items-center gap-1 cursor-pointer transition-colors"
                             >
@@ -4897,7 +4482,7 @@ export default function App({ profile, onSaveProfile, onSignOut, signingOut }) {
                   </div>
                 </div>
 
-                <p className="text-xs text-white/70">Rewards and points earned in this preview are for testing.</p>
+                <p className="text-xs text-white/70">Rewards and points earned in this preview are for testing. Signal drops at your level: {getRewardOdds(userLevel.degree).Rare}% rare and {getRewardOdds(userLevel.degree).Epic}% epic.</p>
 
                 {/* 12h Reminder & 24h (-5 pts) Daily Connection Guard Card */}
                 {(() => {
@@ -5578,7 +5163,6 @@ export default function App({ profile, onSaveProfile, onSignOut, signingOut }) {
                     if (celebrationStyle === 'confetti') {
                       void prepareCelebrationAudio(connectionConfirmationSound).catch(() => {});
                     }
-                    setQuickConnectQuery('');
                     setShowQuickConnectSheet(true);
                   }
                 }}
@@ -5623,130 +5207,20 @@ export default function App({ profile, onSaveProfile, onSignOut, signingOut }) {
           </nav>
 
           {/* ==================== QUICK CONNECT / ADD PEOPLE TO CONVERSATION SHEET ==================== */}
-          {showQuickConnectSheet && (() => {
-            const activeConversationPeers = visiblePeers.filter(
-              (p) => waveStates[p.id] === 'confirmed'
-            );
-
-            return (
-              <div
-                onClick={() => setShowQuickConnectSheet(false)}
-                className="absolute inset-0 z-[78] bg-black/82 backdrop-blur-md flex items-end justify-center p-4 pb-24"
-              >
-                <div
-                  onClick={(e) => e.stopPropagation()}
-                  className="w-full apple-glass-strong rounded-[32px] p-5 space-y-3.5 shadow-2xl text-white border border-white/25 max-h-[78%] flex flex-col overflow-hidden"
-                >
-                  <div className="flex items-center justify-between gap-2 shrink-0">
-                    <div>
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--accent-secondary)]">
-                        {activeConversationPeers.length > 0
-                          ? `Active Chat (${activeConversationPeers.length})`
-                          : 'Nearby Proximity Connect'}
-                      </span>
-                      <h3 className="font-editorial text-xl text-white leading-tight">
-                        Add People to Conversation
-                      </h3>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setShowQuickConnectSheet(false)}
-                      className="p-1.5 rounded-full wood-glass-pill hover:bg-[#EF1E5A] cursor-pointer"
-                    >
-                      <X className="w-4 h-4 text-white" />
-                    </button>
-                  </div>
-
-                  {/* Search Nearby People */}
-                  <div className="relative shrink-0">
-                    <Search className="w-3.5 h-3.5 text-white/50 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      value={quickConnectQuery}
-                      onChange={(e) => setQuickConnectQuery(e.target.value)}
-                      placeholder="Search by name or @username..."
-                      style={{ backgroundColor: 'transparent' }}
-                      className="w-full pl-9 pr-3.5 py-2.5 rounded-full wood-glass-pill text-xs text-white placeholder:text-white/45 focus:outline-none focus:ring-1 focus:ring-white/45"
-                    />
-                  </div>
-
-                  <div className="flex-1 overflow-y-auto no-scrollbar space-y-2 pr-0.5">
-                    {quickConnectPeers.length === 0 && (
-                      <p className="py-4 text-center text-sm text-white/75">No nearby profiles are available in this preview.</p>
-                    )}
-                    {quickConnectPeers.map((peer) => {
-                      const status = waveStates[peer.id];
-                      const isConnected = status === 'confirmed';
-                      const isWaved = status === 'waved';
-
-                      return (
-                        <div
-                          key={`qc-${peer.id}`}
-                          className={`p-3 rounded-2xl flex items-center justify-between gap-2.5 ${
-                            isConnected ? 'red-glass' : 'wood-glass-pill'
-                          }`}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setShowQuickConnectSheet(false);
-                              setSelectedPeer(peer);
-                            }}
-                            className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer"
-                          >
-                            <img
-                              src={peer.photo}
-                              alt={peer.name}
-                              className="w-10 h-10 rounded-full object-cover border border-white/30 shrink-0"
-                            />
-                            <div className="min-w-0">
-                              <div className="text-xs font-bold text-white truncate">
-                                {peer.name}
-                              </div>
-                              <div className="text-[10px] text-white/70 truncate">
-                                @{peer.username} • {peer.distanceLabel}
-                              </div>
-                            </div>
-                          </button>
-
-                          {isConnected ? (
-                            <span className="px-2.5 py-1 rounded-full bg-white/20 text-[10px] font-bold text-white shrink-0">
-                              In Chat ✓
-                            </span>
-                          ) : isWaved ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setShowQuickConnectSheet(false);
-                                handlePhoneTapHandshake(peer);
-                              }}
-                              className="px-3 py-1.5 rounded-full theme-crimson-pill text-[10px] font-bold shrink-0 cursor-pointer"
-                            >
-                              Touch Phones
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setShowQuickConnectSheet(false);
-                                handleConfirmHello(peer);
-                              }}
-                              className="px-3 py-1.5 rounded-full theme-cta-btn text-[10px] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
-                            >
-                              <Plus className="w-3 h-3" />
-                              <span>
-                                {activeConversationPeers.length > 0 ? 'Add' : 'Connect'}
-                              </span>
-                            </button>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
+          {showQuickConnectSheet && (
+            <div className="absolute inset-0 z-[121] grid place-items-end bg-black/70 p-4 pb-20" onClick={() => setShowQuickConnectSheet(false)}>
+              <section role="dialog" aria-modal="true" aria-labelledby="connections-heading" onClick={event => event.stopPropagation()} className="apple-glass-strong flex max-h-full w-full flex-col gap-3 rounded-3xl p-4">
+                <div className="flex items-center justify-between">
+                  <h2 id="connections-heading" className="text-lg font-semibold">Connections</h2>
+                  <button type="button" aria-label="Close connection requests" onClick={() => setShowQuickConnectSheet(false)}><X className="size-5" /></button>
                 </div>
-              </div>
-            );
-          })()}
+                <ConnectionsPanel client={client} onChange={onRefreshConnections} onAccepted={name => {
+                  setShowQuickConnectSheet(false);
+                  triggerCelebration(connectionConfirmationSound, name);
+                }} />
+              </section>
+            </div>
+          )}
 
           {/* ==================== PEER PROFILE & ICEBREAKERS SHEET MODAL ==================== */}
           {selectedPeer && (
@@ -6064,113 +5538,7 @@ export default function App({ profile, onSaveProfile, onSignOut, signingOut }) {
             </div>
           )}
 
-          {/* ==================== SHARE CONTACT CARD ==================== */}
-          {showShareContactModal && (
-              <div
-                onClick={() => setShowShareContactModal(false)}
-                className="absolute inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-5"
-              >
-                <div
-                  onClick={(e) => e.stopPropagation()}
-                  className="w-full apple-glass-strong rounded-[32px] p-5 space-y-4 shadow-2xl text-center text-white"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="px-2.5 py-0.5 rounded-full theme-crimson-pill text-[10px] font-semibold uppercase tracking-wider">
-                      Contact Card
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setShowShareContactModal(false)}
-                      className="p-1.5 rounded-full wood-glass-pill hover:bg-[#EF1E5A] cursor-pointer"
-                    >
-                      <X className="w-4 h-4 text-white" />
-                    </button>
-                  </div>
-
-                  <div className="flex flex-col items-center space-y-1">
-                    <ProfileImage
-                      src={profilePhoto}
-                      alt={displayName}
-                      style={{
-                        objectPosition: `${photoCrop.x}% ${photoCrop.y}%`,
-                        transform: `scale(${photoCrop.zoom})`
-                      }}
-                      className="w-14 h-14 rounded-2xl object-cover border border-white/30 shadow-md mb-1"
-                    />
-                    <h3 className="font-editorial text-2xl text-white leading-tight">
-                      {displayName}
-                    </h3>
-                    <p className="text-[11px] font-semibold text-[var(--accent-secondary)]">
-                      @{username} {profession ? `• ${profession}` : ''}
-                    </p>
-                  </div>
-
-                  <div className="p-3 rounded-2xl wood-glass-pill-inner text-left space-y-1.5 text-[11px]">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--accent-secondary)]">
-                        Private Contact Details Shared
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowShareContactModal(false);
-                          openEditProfile();
-                        }}
-                        className="text-[10px] font-semibold text-white/75 hover:text-white underline cursor-pointer"
-                      >
-                        Edit
-                      </button>
-                    </div>
-                    {contactPhone && (
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-white/60">Phone</span>
-                        <span className="font-semibold text-white truncate blur-[4px] select-none">
-                          {contactPhone}
-                        </span>
-                      </div>
-                    )}
-                    {contactWorkEmail && (
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-white/60">Work Email</span>
-                        <span className="font-semibold text-white truncate blur-[4px] select-none">
-                          {contactWorkEmail}
-                        </span>
-                      </div>
-                    )}
-                    {contactAddress && (
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-white/60 shrink-0">Address</span>
-                        <span className="font-semibold text-white truncate blur-[4px] select-none">
-                          {contactAddress}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-
-                  <p className="text-[11px] text-white/75 leading-relaxed px-2">
-                    Save a contact card to share from your device.
-                  </p>
-
-                  <div className="flex items-center gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={handleDownloadVCard}
-                      className="flex-1 py-2.5 rounded-full wood-glass-pill hover:bg-white/15 text-xs font-semibold text-white flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                    >
-                      <Download className="w-3.5 h-3.5 text-[var(--accent-secondary)]" />
-                      <span>Save .vcf Card</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setShowShareContactModal(false)}
-                      className="flex-1 py-2.5 rounded-full theme-cta-btn text-xs font-semibold cursor-pointer"
-                    >
-                      Done
-                    </button>
-                  </div>
-                </div>
-              </div>
-          )}
+          {showShareContactModal && <ContactCard profile={profile} onClose={() => setShowShareContactModal(false)} />}
 
           {/* ==================== EVENT DETAIL & RSVP SHEET MODAL ==================== */}
           {selectedEventCard && (() => {
@@ -6720,7 +6088,7 @@ export default function App({ profile, onSaveProfile, onSignOut, signingOut }) {
                       <div className="flex flex-wrap gap-2">
                         <button
                           type="button"
-                          onClick={() => photoInputRef.current?.click()}
+                          onClick={() => onEditAccount()}
                           className="px-3 py-1.5 rounded-full wood-glass-pill-inner hover:bg-[#EF1E5A] text-[11px] font-semibold text-white flex items-center gap-1.5 cursor-pointer transition-colors"
                         >
                           <Camera className="w-3.5 h-3.5" />
@@ -6729,7 +6097,7 @@ export default function App({ profile, onSaveProfile, onSignOut, signingOut }) {
 
                         <button
                           type="button"
-                          onClick={() => profilePhoto ? openCropStudio('profile') : photoInputRef.current?.click()}
+                          onClick={() => profilePhoto ? openCropStudio('profile') : onEditAccount()}
                           className="px-3 py-1.5 rounded-full wood-glass-pill-inner hover:bg-white/15 text-[11px] font-semibold text-white flex items-center gap-1.5 cursor-pointer transition-colors"
                         >
                           <Crop className="w-3.5 h-3.5" />
@@ -6892,36 +6260,7 @@ export default function App({ profile, onSaveProfile, onSignOut, signingOut }) {
                     </div>
                   </div>
 
-                  {/* Private Contact Details (Shared Only via QR vCard) */}
-                  <div className="space-y-2 pt-1 border-t border-white/10">
-                    <span className="block text-[10px] font-semibold uppercase tracking-wider text-[var(--accent-secondary)]">
-                      Private QR Contact Card Details
-                    </span>
-                    <input
-                      type="tel"
-                      value={draftContactPhone}
-                      onChange={(e) => setDraftContactPhone(e.target.value)}
-                      placeholder="Mobile Phone"
-                      style={{ backgroundColor: 'transparent' }}
-                      className="w-full px-3.5 py-2 rounded-2xl wood-glass-pill text-xs text-white placeholder:text-white/40 focus:outline-none"
-                    />
-                    <input
-                      type="email"
-                      value={draftContactWorkEmail}
-                      onChange={(e) => setDraftContactWorkEmail(e.target.value)}
-                      placeholder="Work Email"
-                      style={{ backgroundColor: 'transparent' }}
-                      className="w-full px-3.5 py-2 rounded-2xl wood-glass-pill text-xs text-white placeholder:text-white/40 focus:outline-none"
-                    />
-                    <input
-                      type="text"
-                      value={draftContactAddress}
-                      onChange={(e) => setDraftContactAddress(e.target.value)}
-                      placeholder="Studio / Neighborhood Address"
-                      style={{ backgroundColor: 'transparent' }}
-                      className="w-full px-3.5 py-2 rounded-2xl wood-glass-pill text-xs text-white placeholder:text-white/40 focus:outline-none"
-                    />
-                  </div>
+                  <button type="button" className="text-xs underline" onClick={onEditAccount}>Edit contact and business details</button>
                 </div>
 
                 {/* Sticky Footer Always Visible Above Bottom Menu */}
@@ -7417,7 +6756,7 @@ export default function App({ profile, onSaveProfile, onSignOut, signingOut }) {
                       onClick={() =>
                         cropTarget === 'customIcebreaker'
                           ? customMediaInputRef.current?.click()
-                          : photoInputRef.current?.click()
+                          : onEditAccount()
                       }
                       className="px-3 py-1.5 rounded-full wood-glass-pill hover:bg-[#EF1E5A] text-[11px] font-semibold text-white flex items-center gap-1.5 cursor-pointer transition-colors"
                     >
@@ -7490,35 +6829,6 @@ export default function App({ profile, onSaveProfile, onSignOut, signingOut }) {
                     <div />
                   </div>
                 </div>
-
-                {cropTarget !== 'customIcebreaker' &&
-                  photoFaceCheck &&
-                  photoFaceCheck.status !== 'solo' &&
-                  photoFaceCheck.message && (
-                  <div
-                    className={`p-3 rounded-2xl text-[11px] leading-snug flex items-start gap-2.5 ${
-                      photoFaceCheck.status === 'warning'
-                        ? 'red-glass text-white border border-[#EF1E5A]/60'
-                        : 'wood-glass-pill-inner text-white/85'
-                    }`}
-                  >
-                    <span className="text-sm leading-none shrink-0 mt-0.5">
-                      {photoFaceCheck.status === 'warning' ? '⚠️' : '👤'}
-                    </span>
-                    <div className="flex-1 space-y-1">
-                      <p className="font-medium">{photoFaceCheck.message}</p>
-                      {photoFaceCheck.status === 'warning' && (
-                        <button
-                          type="button"
-                          onClick={() => photoInputRef.current?.click()}
-                          className="text-[10px] font-bold underline text-white hover:text-[var(--accent-secondary)] cursor-pointer"
-                        >
-                          Choose a different solo photo →
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                )}
 
                 <div className="flex items-center gap-3 px-1">
                   <ZoomOut className="w-4 h-4 text-white/70 shrink-0" />

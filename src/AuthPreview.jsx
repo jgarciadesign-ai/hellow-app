@@ -1,8 +1,10 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { createClient } from '@supabase/supabase-js';
+import ProfileSetup from './ProfileSetup.jsx';
+import { normalizeUsername } from './profileForm.js';
 
 const App = lazy(() => import('./App.jsx'));
-const profileFields = 'id, username, display_name, profession, avatar_url, avatar_crop, app_theme, celebration_style, points, connections_count';
+const profileFields = 'id, username, display_name, profession, avatar_url, avatar_crop, app_theme, celebration_style, points, connections_count, profile_details(contact_email, contact_phone, business_name, business_website, business_address)';
 const url = import.meta.env.VITE_SUPABASE_URL;
 const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 const supabase = url && key?.startsWith('sb_publishable_') ? createClient(url, key) : null;
@@ -15,7 +17,25 @@ export default function AuthPreview() {
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const [registering, setRegistering] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [providers, setProviders] = useState({});
+  const [usernameLogin, setUsernameLogin] = useState(import.meta.env.VITE_HELLOW_USERNAME_LOGIN === 'true');
   const userId = session?.user.id;
+
+  useEffect(() => {
+    if (!supabase) return;
+    const request = new AbortController();
+    fetch(new URL('/auth/v1/settings', url), { headers: { apikey: key }, signal: request.signal })
+      .then(response => response.ok ? response.json() : {})
+      .then(settings => { if (!request.signal.aborted) setProviders(settings.external || {}); })
+      .catch(() => {});
+    if (window.location.hostname === 'development.hellow-app.pages.dev') {
+      fetch(new URL('/functions/v1/username-login', url), { headers: { apikey: key }, signal: request.signal })
+        .then(response => { if (!request.signal.aborted) setUsernameLogin(response.status === 405); })
+        .catch(() => {});
+    }
+    return () => request.abort();
+  }, []);
 
   useEffect(() => {
     if (!supabase) return;
@@ -27,6 +47,7 @@ export default function AuthPreview() {
 
   useEffect(() => {
     setProfile(null);
+    setEditing(false);
     setProfileError(false);
     if (!userId) return;
     const request = new AbortController();
@@ -40,10 +61,39 @@ export default function AuthPreview() {
     return () => request.abort();
   }, [userId, profileAttempt]);
 
+  useEffect(() => {
+    if (!userId) return;
+    const interval = setInterval(() => refreshConnections().catch(() => {}), 20000);
+    return () => clearInterval(interval);
+  }, [userId]);
+
+  async function refreshConnections() {
+    const { data, error } = await supabase.from('profiles').select('connections_count').eq('id', userId).single();
+    if (error) throw error;
+    setProfile(current => current?.id === userId
+      ? { ...current, connections_count: data.connections_count }
+      : current);
+  }
+
+  async function socialSignIn(provider) {
+    setStatus('');
+    setBusy(true);
+    try {
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider,
+        options: { redirectTo: new URL('/auth', window.location.origin).href }
+      });
+      if (error) throw error;
+    } catch {
+      setStatus('Social sign-in could not start. Try again.');
+      setBusy(false);
+    }
+  }
+
   async function submit(event) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
-    const email = String(fields.get('email')).trim();
+    const identifier = String(fields.get('identifier')).trim();
     const password = String(fields.get('password'));
     setBusy(true);
     setStatus('');
@@ -51,14 +101,21 @@ export default function AuthPreview() {
     try {
       if (registering) {
         const { data, error } = await supabase.auth.signUp({
-          email,
+          email: identifier,
           password,
           options: { emailRedirectTo: new URL('/auth', window.location.origin).href },
         });
         if (error) throw error;
         if (!data.session) setStatus('Check your inbox for the confirmation link, then return here to sign in if prompted.');
+      } else if (usernameLogin && !identifier.slice(1).includes('@')) {
+        const { data, error } = await supabase.functions.invoke('username-login', {
+          body: { username: normalizeUsername(identifier), password }
+        });
+        if (error || !data?.access_token || !data?.refresh_token) throw new Error('Invalid sign-in credentials.');
+        const { error: sessionError } = await supabase.auth.setSession(data);
+        if (sessionError) throw sessionError;
       } else {
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
+        const { error } = await supabase.auth.signInWithPassword({ email: identifier, password });
         if (error) throw error;
       }
     } catch (error) {
@@ -87,11 +144,23 @@ export default function AuthPreview() {
     if (error) throw error;
   }
 
+  async function saveAccount(values) {
+    const { error } = await supabase.rpc('save_hellow_profile', values);
+    if (error) throw error;
+    const { data, error: profileError } = await supabase.from('profiles').select(profileFields).eq('id', userId).single();
+    if (profileError) throw profileError;
+    setProfile(data);
+    setEditing(false);
+  }
+
   if (profile?.id === userId && userId) {
+    if (!profile.profile_details || editing) {
+      return <ProfileSetup profile={profile} onSave={saveAccount} onCancel={editing ? () => setEditing(false) : undefined} onSignOut={signOut} />;
+    }
     return (
       <Suspense fallback={<main className="min-h-screen bg-[#141518] p-6 text-white" role="status">Loading HELLOW…</main>}>
         {status && <p className="fixed inset-x-4 top-4 z-50 mx-auto max-w-sm rounded-xl bg-[#29293a] px-4 py-3 text-white" role="alert">{status}</p>}
-        <App key={userId} profile={profile} onSaveProfile={saveProfile} onSignOut={signOut} signingOut={busy} />
+        <App key={userId} profile={profile} client={supabase} onRefreshConnections={refreshConnections} onEditAccount={() => setEditing(true)} onSaveProfile={saveProfile} onSignOut={signOut} signingOut={busy} />
       </Suspense>
     );
   }
@@ -121,9 +190,14 @@ export default function AuthPreview() {
           </div>
         ) : (
           <form onSubmit={submit} className="space-y-4">
+            {['google', 'apple'].filter(provider => providers[provider]).map(provider => (
+              <button key={provider} type="button" disabled={busy} onClick={() => socialSignIn(provider)} className="w-full rounded-xl border border-white/25 px-4 py-2 text-sm font-semibold">
+                Continue with {provider === 'google' ? 'Google' : 'Apple'}
+              </button>
+            ))}
             <label className="block">
-              Email
-              <input className={field} required name="email" type="email" autoComplete="email" />
+              {registering || !usernameLogin ? 'Email' : 'Email or username'}
+              <input className={field} required name="identifier" type={registering || !usernameLogin ? 'email' : 'text'} autoComplete="username" autoCapitalize="none" />
             </label>
             <label className="block">
               Password
