@@ -195,10 +195,10 @@ export default function AuthPreview() {
     return (
       <Suspense fallback={<main className="min-h-screen bg-[#141518] p-6 text-white" role="status">Loading HELLOW…</main>}>
         {status && <p className="fixed inset-x-4 top-4 z-50 mx-auto max-w-sm rounded-xl bg-[#29293a] px-4 py-3 text-white" role="alert">{status}</p>}
-        <div inert={managing}>
-          <App key={userId} profile={profile} client={supabase} onRefreshConnections={refreshConnections} onSaveAccount={saveAccount} onManageAccount={() => setManaging(true)} onSaveProfile={saveProfile} onSignOut={signOut} signingOut={busy} />
-        </div>
-        {accountDialog}
+        <App key={userId} profile={profile} client={supabase} onRefreshConnections={refreshConnections} onSaveAccount={saveAccount}
+          onManageAccount={() => setManaging(true)} onCloseManageAccount={() => setManaging(false)}
+          accountManagement={managing ? <AccountActions embedded onAction={manageAccount} onClose={() => setManaging(false)} /> : null}
+          onSaveProfile={saveProfile} onSignOut={signOut} signingOut={busy} />
       </Suspense>
     );
   }

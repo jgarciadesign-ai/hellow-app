@@ -98,7 +98,8 @@ export default function ProfileSetup({ profile, onSave, onCancel, onSignOut, onM
         </div>
       )}
       {embedded && cropOpen && avatar && <PhotoCrop avatar={avatar} crop={crop} setCrop={setCrop} />}
-      <Field embedded={embedded} label="Username" name="username" required maxLength={25} autoComplete="username" autoCapitalize="none" placeholder="@member" defaultValue={existing ? '@' + profile.username : ''} />
+      <Field embedded={embedded} label={existing ? "Username · locked" : "Username"} name="username" readOnly={Boolean(existing)} required maxLength={25} autoComplete="username" autoCapitalize="none" placeholder="@member" defaultValue={existing ? '@' + profile.username : ''} />
+      {!existing && <p className="text-xs text-white/70">Choose carefully. Your @username is permanent after you save it.</p>}
       <Field embedded={embedded} label="Preferred name" name="displayName" required maxLength={80} autoComplete="nickname" defaultValue={profile.display_name === 'HELLOW member' ? '' : profile.display_name} />
       <Field embedded={embedded} label={`Professional title (${wordCount(title)}/5 words)`} name="profession" maxLength={80} value={title} onChange={event => setTitle(event.target.value)} />
       {!embedded && (
@@ -134,8 +135,10 @@ export default function ProfileSetup({ profile, onSave, onCancel, onSignOut, onM
           <h3 className="font-editorial text-xl">Edit account details</h3>
           <button type="button" aria-label="Back to profile settings" onClick={onCancel} className="wood-glass-pill rounded-full p-2"><X className="h-4 w-4" /></button>
         </div>
-        <div className="min-h-0 space-y-3 overflow-y-auto overscroll-contain px-5 py-4">{fields}</div>
-        <div className="shrink-0 border-t border-white/10 px-5 py-3">{save}</div>
+        <div className="min-h-0 space-y-3 overflow-y-auto no-scrollbar overscroll-contain px-5 py-4">
+          {fields}
+          <div className="border-t border-white/10 pt-4">{save}</div>
+        </div>
       </form>
     );
   }

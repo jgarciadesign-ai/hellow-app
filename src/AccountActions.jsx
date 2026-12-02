@@ -11,7 +11,7 @@ const actions = {
   }
 };
 
-export default function AccountActions({ deactivated, onAction, onClose, onSignOut }) {
+export default function AccountActions({ deactivated, onAction, onClose, onSignOut, embedded = false }) {
   const [action, setAction] = useState(null);
   const [confirmation, setConfirmation] = useState('');
   const [error, setError] = useState('');
@@ -37,9 +37,10 @@ export default function AccountActions({ deactivated, onAction, onClose, onSignO
     }
   }
 
-  return (
-    <main data-theme="violet-crimson" className="min-h-svh bg-[var(--app-outer-bg)] px-5 py-8 text-white">
-      <section className="mx-auto w-full max-w-md space-y-5 rounded-3xl border border-white/15 bg-[var(--surface-top)] p-6 sm:p-8">
+  const panel = (
+      <section onClick={event => event.stopPropagation()} className={embedded
+        ? 'apple-glass-strong max-h-full w-full max-w-md space-y-5 overflow-y-auto no-scrollbar overscroll-contain rounded-[30px] p-5 text-white shadow-2xl'
+        : 'mx-auto w-full max-w-md space-y-5 rounded-3xl border border-white/15 bg-[var(--surface-top)] p-6 sm:p-8'}>
         <h1 className="text-2xl font-semibold">{deactivated ? 'Your account is deactivated' : 'Manage account'}</h1>
         {action ? (
           <form className="space-y-4" onSubmit={event => {
@@ -68,11 +69,17 @@ export default function AccountActions({ deactivated, onAction, onClose, onSignO
               <button type="button" disabled={busy} onClick={() => choose('deactivate')} className="block rounded-xl border border-white/25 px-3 py-2 text-sm">Deactivate account</button>
             )}
             <button type="button" disabled={busy} onClick={() => choose('delete')} className="block rounded-xl border border-rose-400/60 px-3 py-2 text-sm text-rose-200">Delete account</button>
-            <button type="button" disabled={busy} onClick={deactivated ? onSignOut : onClose} className="text-sm underline">{deactivated ? 'Sign out' : 'Back to profile'}</button>
+            <button type="button" disabled={busy} onClick={deactivated ? onSignOut : onClose} className="text-sm underline">{deactivated ? 'Sign out' : embedded ? 'Back to profile settings' : 'Back to profile'}</button>
           </div>
         )}
         {error && <p role="alert" className="text-sm text-rose-300">{error}</p>}
       </section>
+  );
+
+  if (embedded) return panel;
+  return (
+    <main data-theme="violet-crimson" className="min-h-svh bg-[var(--app-outer-bg)] px-5 py-8 text-white">
+      {panel}
     </main>
   );
 }

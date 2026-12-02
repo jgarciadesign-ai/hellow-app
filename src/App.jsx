@@ -610,6 +610,13 @@ const LOCAL_EVENTS_FEED = [
   }
 ];
 
+const SIGNAL_REWARD_IMAGES = {
+  'Food & Drink': 'photo-1509042239860-f550ce710b93',
+  Retail: 'photo-1512909006721-3d6018887383',
+  Travel: 'photo-1551632811-561732d1e306',
+  Services: 'photo-1513694203232-719a280e022f'
+};
+
 const SOCIAL_PLATFORMS = [
   { id: 'instagram', name: 'Instagram', connected: false, handle: '' },
   { id: 'twitter', name: 'X / Twitter', connected: false, handle: '' },
@@ -876,7 +883,7 @@ function parseVideoAttachment(rawUrl) {
   };
 }
 
-export default function App({ profile, client, onSaveAccount, onManageAccount, onRefreshConnections, onSaveProfile, onSignOut, signingOut }) {
+export default function App({ profile, client, onSaveAccount, onManageAccount, onCloseManageAccount, accountManagement, onRefreshConnections, onSaveProfile, onSignOut, signingOut }) {
   const [previewMode, setPreviewMode] = useState('mobile');
   const [showIosModal, setShowIosModal] = useState(false);
 
@@ -980,6 +987,8 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
     triggerToast('Signal inspected — rarity, expiry & value range revealed!');
   };
 
+  const recentDevicePosition = useRef(null);
+
   // Real-time Hardware GPS Geolocation Watcher (Updates beacon distances in feet as you physically walk)
   useEffect(() => {
     if (!radarActive || !('geolocation' in navigator)) return;
@@ -1002,6 +1011,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
 
     const watchId = navigator.geolocation.watchPosition(
       (pos) => {
+        recentDevicePosition.current = pos;
         const liveLat = pos.coords.latitude;
         const liveLng = pos.coords.longitude;
         setUserGpsCoords({
@@ -1568,7 +1578,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   const userConnectionsCount = profile.connections_count;
   const [showEditProfileModal, setShowEditProfileModal] = useState(false);
   const [showAccountDetails, setShowAccountDetails] = useState(false);
-  const { location, locationStatus, locating, showLocation } = useProfileLocation();
+  const { location, locating, showLocation } = useProfileLocation(recentDevicePosition);
   const [showAddIcebreakerModal, setShowAddIcebreakerModal] = useState(false);
   const [showShareContactModal, setShowShareContactModal] = useState(false);
 
@@ -1641,6 +1651,10 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   };
 
   const closeAllOverlays = () => {
+    setActiveGiftDrop(null);
+    setInspectedSignalDropId(null);
+    setCaughtImpactReward(null);
+    onCloseManageAccount();
     setSelectedPeer(null);
     setActiveRedemption(null);
     setShowShareContactModal(false);
@@ -2888,7 +2902,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
         >
           {/* Floating Live Feedback Toast */}
           {toastMessage && (
-            <div className="absolute top-16 left-4 right-4 z-50 animate-bounce">
+            <div role="status" className="pointer-events-none absolute top-16 left-4 right-4 z-[110] motion-safe:animate-bounce">
               <div className="wood-glass-pill px-3.5 py-2 rounded-full text-xs text-white flex items-center gap-2.5 shadow-xl">
                 <span
                   className={`px-2.5 py-0.5 rounded-full text-[10px] font-semibold flex items-center gap-1 shrink-0 ${
@@ -2900,7 +2914,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                   <Sparkles className="w-3 h-3" />
                   HELLOW
                 </span>
-                <span className="leading-snug text-white/85 font-normal truncate">
+                <span className="min-w-0 leading-snug text-white/90 font-normal">
                   {toastMessage}
                 </span>
               </div>
@@ -3923,25 +3937,23 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
 
                 {/* Elevated Identity Over Portrait Fade + Level Meter on Dark Background */}
                 <div className="relative z-20 -mt-32 space-y-3.5 px-1">
-                  <div className="space-y-1">
-                    <div className="inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 rounded-2xl px-2.5 py-1.5 wood-glass-pill">
-                      <MapPin className="h-3.5 w-3.5 shrink-0 text-[#EF1E5A]" aria-hidden="true" />
-                      {location ? (
-                        <>
-                          {location.street && <span className="text-[11px] font-semibold">{location.street}</span>}
-                          {location.town && <span className="text-[11px] text-white/80">{location.town}</span>}
-                          <button type="button" onClick={showLocation} className="text-[10px] font-semibold underline">Refresh</button>
-                        </>
-                      ) : (
-                        <button type="button" disabled={locating} onClick={showLocation} className="text-[11px] font-semibold">
-                          {locating ? 'Finding your address…' : 'Show my address'}
-                        </button>
-                      )}
-                    </div>
+                  <div>
                     {location ? (
-                      <a className="block max-w-max text-[9px] text-white/70 underline" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a>
-                    ) : !locating && <p className="text-[10px] text-white/75">Sends your device location to Photon for the lookup. Only you see the address in HELLOW.</p>}
-                    {locationStatus && <p role="status" className="text-[11px] text-white/90">{locationStatus}</p>}
+                      <div className="inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 rounded-2xl px-3 py-2 wood-glass-pill">
+                        <MapPin className="h-3.5 w-3.5 shrink-0 text-[#EF1E5A]" aria-hidden="true" />
+                        {location.street && <span className="text-[11px] font-semibold">{location.street}</span>}
+                        {location.town && <span className="text-[11px] text-white/80">{location.town}</span>}
+                        <button type="button" disabled={locating} onClick={() => showLocation(triggerToast)} className="text-[10px] font-semibold underline">
+                          {locating ? 'Refreshing…' : 'Refresh'}
+                        </button>
+                        <a className="text-[10px] text-white/70 underline" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" aria-label="© OpenStreetMap contributors" title="© OpenStreetMap contributors">© OSM</a>
+                      </div>
+                    ) : (
+                      <button type="button" disabled={locating} onClick={() => showLocation(triggerToast)} className="inline-flex items-center gap-2 rounded-2xl px-3 py-2 wood-glass-pill text-[11px] font-semibold">
+                        <MapPin className="h-3.5 w-3.5 shrink-0 text-[#EF1E5A]" aria-hidden="true" />
+                        {locating ? 'Finding your address…' : 'Show my address'}
+                      </button>
+                    )}
                   </div>
 
                   <div className="apple-glass-strong rounded-[26px] p-4 space-y-2.5">
@@ -5908,7 +5920,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
           )}
 
           {/* ==================== EDIT PROFILE & THEME SETTINGS MODAL ==================== */}
-          {showEditProfileModal && !showAccountDetails && (
+          {showEditProfileModal && !showAccountDetails && !accountManagement && (
             <div
               onClick={() => setShowEditProfileModal(false)}
               className="absolute inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-5 pt-14 pb-24"
@@ -6079,6 +6091,12 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                   </button>
                 </div>
               </form>
+            </div>
+          )}
+
+          {accountManagement && (
+            <div className="absolute inset-0 z-[100] flex items-center justify-center bg-black/85 p-4 pb-24 pt-4 backdrop-blur-md" role="dialog" aria-label="Manage account" onClick={onCloseManageAccount}>
+              {accountManagement}
             </div>
           )}
 
@@ -6657,13 +6675,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                 ? 'bg-[#3B82F6]/25 text-[#93C5FD] border-[#3B82F6]/55 shadow-[0_0_16px_rgba(59,130,246,0.4)]'
                 : 'bg-[#10B981]/25 text-[#6EE7B7] border-[#10B981]/50';
 
-            const silhouetteGlowBg = !tier2Unlocked
-              ? 'radial-gradient(circle, rgba(255,255,255,0.18) 0%, rgba(20,21,28,0.9) 72%)'
-              : signal.rarity === 'Epic'
-              ? 'radial-gradient(circle, rgba(236,72,153,0.48) 0%, rgba(35,14,48,0.92) 72%)'
-              : signal.rarity === 'Rare'
-              ? 'radial-gradient(circle, rgba(59,130,246,0.45) 0%, rgba(16,28,54,0.92) 72%)'
-              : 'radial-gradient(circle, rgba(16,185,129,0.42) 0%, rgba(14,36,28,0.92) 72%)';
+            const rewardImage = (caughtImpactReward && signal.brandImage) || `https://images.unsplash.com/${SIGNAL_REWARD_IMAGES[signal.category]}?auto=format&fit=crop&w=900&q=85`;
 
             return (
               <div
@@ -6675,8 +6687,12 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
               >
                 <div
                   onClick={(e) => e.stopPropagation()}
-                  className="w-full apple-glass-strong rounded-[34px] p-5 space-y-4 shadow-2xl text-white border border-white/25 max-h-full overflow-y-auto no-scrollbar"
+                  className="relative isolate w-full apple-glass-strong rounded-[34px] p-5 space-y-4 shadow-2xl text-white border border-white/25 max-h-full overflow-y-auto no-scrollbar"
                 >
+                  <div className="pointer-events-none absolute inset-x-0 top-0 -z-10 m-0 h-[280px] overflow-hidden rounded-t-[34px]" aria-hidden="true"
+                    style={{ maskImage: 'linear-gradient(black 15%, transparent 100%)' }}>
+                    <img src={rewardImage} alt="" className="h-full w-full object-cover brightness-[.58]" />
+                  </div>
                   {/* Top Header */}
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5">
@@ -6738,11 +6754,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                       </div>
                     ) : (
                       <div className="py-1 text-center space-y-3.5">
-                        <div className="mx-auto w-20 h-20 rounded-[26px] wood-glass-pill flex items-center justify-center text-4xl border border-white/35 shadow-xl">
-                          {caughtImpactReward.signal.emoji}
-                        </div>
-
-                        <div className="space-y-1">
+                        <div className="space-y-1 pt-24">
                           <span
                             className={`inline-block px-3 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${rarityBadgeStyle}`}
                           >
@@ -6796,30 +6808,10 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                   ) : (
                     /* Pre-Catch Silhouette, Rarity Glow & Coarse Hints View */
                     <>
-                      {/* Pokémon Go-Style Silhouette & Rarity Aura */}
-                      <div className="flex flex-col items-center text-center space-y-2 pt-1">
-                        <div
-                          style={{ background: silhouetteGlowBg }}
-                          className="relative w-24 h-24 rounded-[30px] border border-white/25 flex items-center justify-center shadow-2xl"
-                        >
-                          {signal.category === 'Food & Drink' && (
-                            <Coffee className="w-11 h-11 text-white/90 drop-shadow-[0_0_12px_rgba(255,255,255,0.45)]" />
-                          )}
-                          {signal.category === 'Retail' && (
-                            <ShoppingBag className="w-11 h-11 text-white/90 drop-shadow-[0_0_12px_rgba(255,255,255,0.45)]" />
-                          )}
-                          {signal.category === 'Travel' && (
-                            <Plane className="w-11 h-11 text-white/90 drop-shadow-[0_0_12px_rgba(255,255,255,0.45)]" />
-                          )}
-                          {signal.category === 'Services' && (
-                            <Wrench className="w-11 h-11 text-white/90 drop-shadow-[0_0_12px_rgba(255,255,255,0.45)]" />
-                          )}
-
-                          <span className="absolute -bottom-2 px-2.5 py-0.5 rounded-full bg-black/90 border border-white/25 text-[9px] font-bold tracking-wider text-white/90">
-                            BRAND HIDDEN
-                          </span>
-                        </div>
-
+                      <div className="flex flex-col items-center text-center space-y-1 pt-20">
+                        <span className="rounded-full border border-white/25 bg-black/60 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
+                          Brand Hidden
+                        </span>
                         <div className="pt-1 space-y-0.5">
                           <div className="text-[11px] font-semibold text-[var(--accent-secondary)]">
                             {signal.categoryConfidence}
