@@ -1,0 +1,62 @@
+const TILE_SIZE = 256;
+export const MAP_ZOOM = 18;
+const WORLD = TILE_SIZE * 2 ** MAP_ZOOM;
+const radians = Math.PI / 180;
+
+export function project(latitude, longitude) {
+  const lat = Math.max(-85.05112878, Math.min(85.05112878, latitude)) * radians;
+  return {
+    x: WORLD * (longitude + 180) / 360,
+    y: WORLD * (1 - Math.asinh(Math.tan(lat)) / Math.PI) / 2
+  };
+}
+
+export function screenOffset(center, target) {
+  return {
+    x: ((target.x - center.x + WORLD * 1.5) % WORLD) - WORLD / 2,
+    y: target.y - center.y
+  };
+}
+
+export function visibleTiles(center, { width, height }) {
+  const tiles = [];
+  const count = WORLD / TILE_SIZE;
+  for (let y = Math.max(0, Math.floor((center.y - height / 2) / TILE_SIZE));
+    y < Math.min(count, Math.ceil((center.y + height / 2) / TILE_SIZE)); y++) {
+    for (let x = Math.floor((center.x - width / 2) / TILE_SIZE);
+      x < Math.ceil((center.x + width / 2) / TILE_SIZE); x++) {
+      const tileX = ((x % count) + count) % count;
+      tiles.push({ key: `${x}/${y}`, path: `${MAP_ZOOM}/${tileX}/${y}.png`, x: x * TILE_SIZE - center.x, y: y * TILE_SIZE - center.y });
+    }
+  }
+  return tiles;
+}
+
+export function distanceMeters(a, b) {
+  const h = Math.sin((b.latitude - a.latitude) * radians / 2) ** 2
+    + Math.cos(a.latitude * radians) * Math.cos(b.latitude * radians)
+    * Math.sin((b.longitude - a.longitude) * radians / 2) ** 2;
+  return 12742000 * Math.asin(Math.sqrt(Math.min(1, h)));
+}
+
+function rewardPosition(drop, coords) {
+  const bearing = Math.atan2(drop.mapCoord.x - 50, 47 - drop.mapCoord.y);
+  const angularDistance = drop.distanceFt / 3.28084 / 6371000;
+  const lat = coords.latitude * radians;
+  const lng = coords.longitude * radians;
+  const targetLat = Math.asin(Math.sin(lat) * Math.cos(angularDistance) + Math.cos(lat) * Math.sin(angularDistance) * Math.cos(bearing));
+  const targetLng = lng + Math.atan2(Math.sin(bearing) * Math.sin(angularDistance) * Math.cos(lat), Math.cos(angularDistance) - Math.sin(lat) * Math.sin(targetLat));
+  return { latitude: targetLat / radians, longitude: ((targetLng / radians + 540) % 360) - 180 };
+}
+
+export function updateRewardLocation(drop, coords) {
+  const position = drop.position || rewardPosition(drop, coords);
+  const meters = distanceMeters(coords, position);
+  const distanceFt = Math.ceil(meters * 3.28084);
+  const distanceMetersRounded = Math.round(meters);
+  const walkMinutes = Math.max(1, Math.round(meters / 80));
+  return {
+    ...drop, position, distanceFt, distanceMeters: distanceMetersRounded, walkMinutes,
+    distanceLabel: distanceFt < 30 ? `${distanceFt} ft away` : `${distanceMetersRounded}m (${walkMinutes} min)`
+  };
+}

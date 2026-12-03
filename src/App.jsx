@@ -2,7 +2,8 @@ import LevelBadge from './LevelBadge.jsx';
 import React, { useState, useRef, useEffect } from 'react';
 import { getRewardOdds, getSocialLevelInfo } from './progression.js';
 import ProfileSetup from './ProfileSetup.jsx';
-import { useProfileLocation } from './profileLocation.js';
+import { useLivePosition, useLiveAddress, useNearby } from './liveLocation.js';
+import { project, screenOffset, visibleTiles, updateRewardLocation, distanceMeters } from './liveMap.js';
 import ConnectionsPanel from './ConnectionsPanel.jsx';
 import ContactCard from './ContactCard.jsx';
 import {
@@ -53,7 +54,6 @@ import connectionConfirmationSound from './assets/connection-confirmation.mp3';
 // "Quest Complete (1)" by Yodguard, via Pixabay.
 import rewardOpeningSound from './assets/reward-opening.mp3';
 
-const NEARBY_PEERS = [];
 const DEFAULT_AVATAR_CROP = { zoom: 1.05, x: 50, y: 18 };
 
 function ProfileImage({ src, alt, className, style }) {
@@ -907,17 +907,63 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   const [radarDisplayMode, setRadarDisplayMode] = useState('map');
   const [carouselIndex, setCarouselIndex] = useState(0);
   const [carouselTouchStartX, setCarouselTouchStartX] = useState(null);
-  const [mapZoom, setMapZoom] = useState(1.25);
-  const [mapPan, setMapPan] = useState({ x: 0, y: 0 });
-  const [isPanningMap, setIsPanningMap] = useState(false);
-  const panStartRef = useRef({ x: 0, y: 0 });
-  const pinchStartDistRef = useRef(null);
-  const pinchStartZoomRef = useRef(1.25);
+  const [showAddress, setShowAddress] = useState(false);
+  const [mapLocationEnabled, setMapLocationEnabled] = useState(false);
+  const [mapSize, setMapSize] = useState({ width: 0, height: 0 });
+  const mapSurface = useRef(null);
+  const position = useLivePosition(showAddress || mapLocationEnabled || radarActive, message => triggerToast(message));
+  const { address: location, failed: addressFailed } = useLiveAddress(showAddress, position);
+  const { peers: nearby, status: nearbyStatus } = useNearby(client, radarActive, position);
+  const peers = React.useMemo(() => nearby.map(member => ({
+    id: member.id, username: member.username, name: member.display_name, venueSpot: member.profession,
+    connectionsCount: member.connections_count, distanceLabel: 'Nearby', icebreakers: []
+  })), [nearby]);
+  const [requestPending, setRequestPending] = useState(false);
+  const [requestedPeers, setRequestedPeers] = useState({});
+  const coords = position?.coords;
+  const mapCenter = coords ? project(coords.latitude, coords.longitude) : null;
+  const tiles = mapCenter ? visibleTiles(mapCenter, mapSize) : [];
 
-  const peers = NEARBY_PEERS;
+  useEffect(() => {
+    if (activeTab !== 'radar' || radarDisplayMode !== 'map' || !mapSurface.current) return;
+    const observer = new ResizeObserver(([entry]) => setMapSize({
+      width: entry.contentRect.width, height: entry.contentRect.height
+    }));
+    observer.observe(mapSurface.current);
+    return () => observer.disconnect();
+  }, [activeTab, radarDisplayMode]);
+
+  function toggleAddress() {
+    if (!showAddress) triggerToast('Your address is private. Turn on Nearby to find other members.');
+    setShowAddress(current => !current);
+  }
+
+  async function requestNearbyConnection(peer) {
+    if (requestPending || requestedPeers[peer.id]) return;
+    setRequestPending(true);
+    try {
+      const { error } = await client.rpc('request_hellow_connection', { p_username: peer.username });
+      if (error) throw error;
+      setRequestedPeers(current => ({ ...current, [peer.id]: true }));
+      triggerToast(`Connection request sent to @${peer.username}.`);
+    } catch (error) {
+      triggerToast(error.message || 'Could not send the connection request.');
+    } finally {
+      setRequestPending(false);
+    }
+  }
+
+  function rewardMarkerStyle(drop) {
+    const offset = screenOffset(mapCenter, project(drop.position.latitude, drop.position.longitude));
+    return { left: `calc(50% + ${offset.x}px)`, top: `calc(50% + ${offset.y}px)` };
+  }
+
+  function canOpenNearbyReward(drop) {
+    return !!drop.position && !!position && Date.now() - position.timestamp < 25000
+      && position.coords.accuracy <= 35 && distanceMeters(position.coords, drop.position) * 3.28084 <= 5;
+  }
+
   const [selectedPeer, setSelectedPeer] = useState(null);
-  const [focusedMapPeerId, setFocusedMapPeerId] = useState(null);
-  const [hoveredMapPeerId, setHoveredMapPeerId] = useState(null);
   const [waveStates, setWaveStates] = useState({});
   const [conversationSeconds, setConversationSeconds] = useState({});
   const [conversationSession, setConversationSession] = useState({
@@ -954,11 +1000,6 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   const [impactSignalDrops, setImpactSignalDrops] = useState(() =>
     generateImpactSignalDrops(1, getSocialLevelInfo(profile.connections_count).degree)
   );
-  const [userGpsCoords, setUserGpsCoords] = useState({
-    lat: 42.4184,
-    lng: -71.1062,
-    isLiveHardwareGps: false
-  });
   const [inspectedSignalDropId, setInspectedSignalDropId] = useState(null);
   const [dailyAreaScansLeft, setDailyAreaScansLeft] = useState(1);
   const [dailySignalOpensLeft, setDailySignalOpensLeft] = useState(3);
@@ -987,121 +1028,17 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
     triggerToast('Signal inspected — rarity, expiry & value range revealed!');
   };
 
-  const recentDevicePosition = useRef(null);
-
-  // Real-time Hardware GPS Geolocation Watcher (Updates beacon distances in feet as you physically walk)
   useEffect(() => {
-    if (!radarActive || !('geolocation' in navigator)) return;
-
-    const toRad = (deg) => (deg * Math.PI) / 180;
-    const calcFeetBetweenCoords = (lat1, lng1, lat2, lng2) => {
-      const R = 6371000; // Earth radius in meters
-      const dLat = toRad(lat2 - lat1);
-      const dLng = toRad(lng2 - lng1);
-      const a =
-        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-        Math.cos(toRad(lat1)) *
-          Math.cos(toRad(lat2)) *
-          Math.sin(dLng / 2) *
-          Math.sin(dLng / 2);
-      const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-      const meters = R * c;
-      return Math.max(1, Math.round(meters * 3.28084));
-    };
-
-    const watchId = navigator.geolocation.watchPosition(
-      (pos) => {
-        recentDevicePosition.current = pos;
-        const liveLat = pos.coords.latitude;
-        const liveLng = pos.coords.longitude;
-        setUserGpsCoords({
-          lat: liveLat,
-          lng: liveLng,
-          isLiveHardwareGps: true
-        });
-
-        setImpactSignalDrops((prev) =>
-          prev.map((drop) => {
-            // Anchor real GPS coordinates on first fix relative to initial offset
-            const targetLat =
-              drop.gpsLat ??
-              liveLat + (47 - drop.mapCoord.y) * 0.000055;
-            const targetLng =
-              drop.gpsLng ??
-              liveLng + (drop.mapCoord.x - 50) * 0.000072;
-            const liveFeet = calcFeetBetweenCoords(
-              liveLat,
-              liveLng,
-              targetLat,
-              targetLng
-            );
-            const liveMeters = Math.max(1, Math.round(liveFeet / 3.28084));
-            const liveWalkMins = Math.max(0, Math.round(liveMeters / 80));
-
-            return {
-              ...drop,
-              gpsLat: targetLat,
-              gpsLng: targetLng,
-              distanceFt: liveFeet,
-              distanceMeters: liveMeters,
-              walkMinutes: liveWalkMins,
-              distanceLabel:
-                liveFeet <= 5
-                  ? `${liveFeet} ft away`
-                  : `${liveMeters}m (${liveWalkMins} min)`
-            };
-          })
-        );
-      },
-      () => {
-        // Keep fallback Medford coordinates when permission is denied or unavailable
-      },
-      { enableHighAccuracy: true, maximumAge: 2000, timeout: 10000 }
-    );
-
-    return () => navigator.geolocation.clearWatch(watchId);
-  }, [radarActive]);
-
-  // Dev-only GPS Movement Stepper (Simulates physically walking toward a beacon when indoors/on desktop)
-  const handleSimulateGpsStepTowardDrop = (drop) => {
-    if (!drop || drop.distanceFt <= 5) return;
-    const stepFeet = Math.min(drop.distanceFt - 4, Math.max(25, Math.round(drop.distanceFt * 0.45)));
-    const nextFeet = Math.max(4, drop.distanceFt - stepFeet);
-    const nextMeters = Math.max(1, Math.round(nextFeet / 3.28084));
-    const nextWalkMins = Math.max(0, Math.round(nextMeters / 80));
-
-    setImpactSignalDrops((prev) =>
-      prev.map((d) =>
-        d.id === drop.id
-          ? {
-              ...d,
-              distanceFt: nextFeet,
-              distanceMeters: nextMeters,
-              walkMinutes: nextWalkMins,
-              distanceLabel:
-                nextFeet <= 5 ? `${nextFeet} ft away` : `${nextMeters}m (${nextWalkMins} min)`,
-              mapCoord: {
-                x: Number((50 + (d.mapCoord.x - 50) * (nextFeet / Math.max(1, drop.distanceFt))).toFixed(1)),
-                y: Number((47 + (d.mapCoord.y - 47) * (nextFeet / Math.max(1, drop.distanceFt))).toFixed(1))
-              }
-            }
-          : d
-      )
-    );
-    triggerToast(
-      nextFeet <= 5
-        ? `GPS arrived within ${nextFeet} ft — reward unlocked to open!`
-        : `GPS moved closer: ${nextFeet} ft away (need ≤ 5 ft to open)`
-    );
-  };
+    if (!coords) return;
+    setImpactSignalDrops(drops => drops.map(drop => updateRewardLocation(drop, coords)));
+    setMapRewardDrops(drops => drops.map(drop => updateRewardLocation(drop, coords)));
+  }, [coords]);
 
   const handleOpenImpactDropAtFiveFeet = (drop) => {
     if (!drop) return;
     // Partner signal rewards strictly require GPS proximity <= 5 feet before opening
-    if (drop.distanceFt > 5) {
-      triggerToast(
-        `GPS Lock: You are ${drop.distanceFt} ft away. Physically walk within 5 ft to open.`
-      );
+    if (!canOpenNearbyReward(drop)) {
+      triggerToast('Walk within 5 feet and wait for an accurate GPS fix to open.');
       return;
     }
 
@@ -1164,7 +1101,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
     setDailyAreaScansLeft(0);
     const nextSeed = mapRewardSeed + 2;
     setMapRewardSeed(nextSeed);
-    setImpactSignalDrops(generateImpactSignalDrops(nextSeed, userLevel.degree));
+    setImpactSignalDrops(generateImpactSignalDrops(nextSeed, userLevel.degree).map(drop => coords ? updateRewardLocation(drop, coords) : drop));
     setInspectedSignalDropId(null);
     setCaughtImpactReward(null);
     triggerToast('Daily Area Scan complete (0/1 left today) — new signal silhouettes found!');
@@ -1279,10 +1216,8 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
 
   const handleSelectMapRewardDrop = (drop) => {
     if (!drop || drop.claimed) return;
-    if (drop.distanceFt > 5) {
-      triggerToast(
-        `Mystery Gift is ${drop.distanceLabel} — move within 5 ft to open!`
-      );
+    if (!canOpenNearbyReward(drop)) {
+      triggerToast('Walk within 5 feet and wait for an accurate GPS fix to open.');
       return;
     }
     if (celebrationStyle === 'confetti') {
@@ -1294,6 +1229,10 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
 
   const handleOpenMysteryGiftBox = () => {
     if (!activeGiftDrop || giftBoxOpened) return;
+    if (!canOpenNearbyReward(activeGiftDrop)) {
+      triggerToast('Move within 5 feet of the gift to open it.');
+      return;
+    }
     setGiftBoxOpened(true);
 
     const prize = activeGiftDrop.reward;
@@ -1315,7 +1254,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   const handleSpawnNextCalculatedDrops = () => {
     const nextSeed = mapRewardSeed + 1;
     setMapRewardSeed(nextSeed);
-    setMapRewardDrops(generateRandomMapRewardDrops(nextSeed));
+    setMapRewardDrops(generateRandomMapRewardDrops(nextSeed).map(drop => coords ? updateRewardLocation(drop, coords) : drop));
     triggerToast('Scanned nearby radius — new mystery drop appeared within 5 ft!');
   };
 
@@ -1578,7 +1517,6 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   const userConnectionsCount = profile.connections_count;
   const [showEditProfileModal, setShowEditProfileModal] = useState(false);
   const [showAccountDetails, setShowAccountDetails] = useState(false);
-  const { location, locating, showLocation } = useProfileLocation(recentDevicePosition);
   const [showAddIcebreakerModal, setShowAddIcebreakerModal] = useState(false);
   const [showShareContactModal, setShowShareContactModal] = useState(false);
 
@@ -1680,7 +1618,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
     }, 3400);
   };
 
-  const visiblePeers = [...peers].sort((a, b) => a.distanceFt - b.distanceFt);
+  const visiblePeers = peers;
 
   // Interleave sponsored ads into the Cards carousel every 2 profiles for natural monetization
   const activeCardAds = REWARD_SPONSORED_ADS.filter(
@@ -1698,82 +1636,6 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
       });
     }
   });
-
-  const focusedMapPeer =
-    visiblePeers.find((p) => p.id === focusedMapPeerId) || visiblePeers[0] || null;
-
-  const clampZoom = (val) => Math.min(2.1, Math.max(0.68, Number(val.toFixed(2))));
-
-  const adjustMapZoom = (delta) => {
-    setMapZoom((prev) => {
-      const next = clampZoom(prev + delta);
-      if (next <= 0.85) setMapPan({ x: 0, y: 0 });
-      return next;
-    });
-  };
-
-  const handleMapWheel = (e) => {
-    e.preventDefault();
-    const delta = e.deltaY < 0 ? 0.14 : -0.14;
-    adjustMapZoom(delta);
-  };
-
-  const getTouchDistance = (touches) => {
-    const dx = touches[0].clientX - touches[1].clientX;
-    const dy = touches[0].clientY - touches[1].clientY;
-    return Math.hypot(dx, dy);
-  };
-
-  const handleMapTouchStart = (e) => {
-    if (e.touches.length === 2) {
-      pinchStartDistRef.current = getTouchDistance(e.touches);
-      pinchStartZoomRef.current = mapZoom;
-      setIsPanningMap(false);
-    } else if (e.touches.length === 1) {
-      setIsPanningMap(true);
-      panStartRef.current = {
-        x: e.touches[0].clientX - mapPan.x,
-        y: e.touches[0].clientY - mapPan.y
-      };
-    }
-  };
-
-  const handleMapTouchMove = (e) => {
-    if (e.touches.length === 2 && pinchStartDistRef.current) {
-      const currentDist = getTouchDistance(e.touches);
-      const scaleFactor = currentDist / pinchStartDistRef.current;
-      setMapZoom(clampZoom(pinchStartZoomRef.current * scaleFactor));
-    } else if (e.touches.length === 1 && isPanningMap) {
-      const nextX = Math.max(-95, Math.min(95, e.touches[0].clientX - panStartRef.current.x));
-      const nextY = Math.max(-75, Math.min(75, e.touches[0].clientY - panStartRef.current.y));
-      setMapPan({ x: nextX, y: nextY });
-    }
-  };
-
-  const handleMapTouchEnd = () => {
-    pinchStartDistRef.current = null;
-    setIsPanningMap(false);
-  };
-
-  const handleMapMouseDown = (e) => {
-    if (e.button !== 0) return;
-    setIsPanningMap(true);
-    panStartRef.current = {
-      x: e.clientX - mapPan.x,
-      y: e.clientY - mapPan.y
-    };
-  };
-
-  const handleMapMouseMove = (e) => {
-    if (!isPanningMap) return;
-    const nextX = Math.max(-95, Math.min(95, e.clientX - panStartRef.current.x));
-    const nextY = Math.max(-75, Math.min(75, e.clientY - panStartRef.current.y));
-    setMapPan({ x: nextX, y: nextY });
-  };
-
-  const handleMapMouseUp = () => {
-    setIsPanningMap(false);
-  };
 
   const stepCarousel = (dir) => {
     if (!carouselSlides.length) return;
@@ -2996,7 +2858,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                     }`}
                   />
                   <span className="text-[11px] font-medium text-white/75">
-                    {radarActive ? 'Demo Radar Active' : 'Ghost Mode Paused'}
+                    {radarActive ? 'Nearby is on' : 'Ghost Mode Paused'}
                   </span>
                 </div>
               )}
@@ -3054,11 +2916,12 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
 
               <button
                 onClick={() => {
+                  if (radarActive) setMapLocationEnabled(true);
                   setRadarActive(!radarActive);
                   triggerToast(
                     !radarActive
-                      ? 'Radar Active — You are discoverable within your chosen range.'
-                      : 'Ghost Mode On — You are completely invisible.'
+                      ? 'Nearby is on. Members within about 150 meters can discover your profile.'
+                      : 'Nearby is off. Your map and address can still follow you privately.'
                   );
                 }}
                 className={`p-2 rounded-full transition-all cursor-pointer ${
@@ -3068,7 +2931,9 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                       : 'bg-white text-[#060D0A] shadow-[0_0_16px_rgba(183,228,199,0.45)]'
                     : 'wood-glass-pill text-white/65'
                 }`}
-                title={radarActive ? 'Radar Active' : 'Ghost Mode Paused'}
+                aria-pressed={radarActive}
+                aria-label={radarActive ? 'Turn off Nearby' : 'Turn on Nearby'}
+                title={radarActive ? 'Turn off Nearby' : 'Turn on Nearby'}
               >
                 {radarActive ? <Radio className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
               </button>
@@ -3127,14 +2992,15 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                     </button>
                   </div>
 
-                  {radarActive && radarDisplayMode === 'cards' && carouselSlides.length > 0 && (
-                    <span className="px-3 py-1 rounded-full wood-glass-pill text-[11px] text-white/85 pointer-events-auto">
-                      <strong className="font-semibold text-white">
-                        {Math.min(carouselIndex + 1, carouselSlides.length)}
-                      </strong>{' '}
-                      of {carouselSlides.length}
-                    </span>
-                  )}
+                  <button type="button" onClick={() => {
+                    setMapLocationEnabled(true);
+                    if (!showAddress) toggleAddress();
+                  }} className="wood-glass-pill pointer-events-auto ml-2 inline-flex min-w-0 max-w-[55%] items-center gap-1.5 rounded-full px-3 py-2 text-left text-[11px] font-semibold">
+                    <MapPin className="size-3.5 shrink-0 text-[var(--accent-secondary)]" aria-hidden="true" />
+                    <span className="truncate">{location?.street || location?.town
+                      ? [location.street, location.town].filter(Boolean).join(', ')
+                      : showAddress ? (addressFailed ? 'Address unavailable' : 'Finding your address…') : 'Show my address'}</span>
+                  </button>
                 </div>
 
                 {radarDisplayMode === 'cards' ? (
@@ -3148,17 +3014,20 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                           You are in Ghost Mode
                         </h3>
                         <p className="text-xs text-white/70 leading-relaxed">
-                          Turn on Radar to browse nearby people in full-card carousel mode.
+                          Turn on Nearby to find members who are also sharing their proximity.
                         </p>
                         <button
-                          onClick={() => setRadarActive(true)}
+                          onClick={() => {
+                            setRadarActive(true);
+                            triggerToast('Nearby is on. Members within about 150 meters can discover your profile.');
+                          }}
                           className="px-5 py-2 rounded-full theme-cta-btn text-xs font-semibold cursor-pointer"
                         >
-                          Go Live on Radar
+                          Turn on Nearby
                         </button>
                       </div>
                     ) : carouselSlides.length === 0 ? (
-                      <p className="my-auto text-center text-sm text-white/75">No nearby profiles are available in this preview.</p>
+                      <p className="my-auto text-center text-sm text-white/75">{nearbyStatus === "Nearby is on" ? "No members nearby yet." : nearbyStatus}</p>
                     ) : (
                       <>
                         <div
@@ -3168,7 +3037,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                         >
                           {carouselSlides.map((slide, idx) => {
                             const total = carouselSlides.length;
-                            let offset = idx - carouselIndex;
+                            let offset = idx - (carouselIndex % total);
                             if (offset > Math.floor(total / 2)) offset -= total;
                             if (offset < -Math.floor(total / 2)) offset += total;
 
@@ -3301,7 +3170,6 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                                 key={slide.id}
                                 onClick={() => {
                                   if (isCenter) {
-                                    setFocusedMapPeerId(peer.id);
                                     setSelectedPeer(peer);
                                   } else {
                                     setCarouselIndex(idx);
@@ -3316,12 +3184,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                                   isCenter ? 'brightness-100' : 'brightness-90'
                                 }`}
                               >
-                                <img
-                                  src={peer.photo}
-                                  alt={peer.name}
-                                  draggable={false}
-                                  className="w-full h-full object-cover object-top"
-                                />
+                                <ProfileImage alt={peer.name} className="w-full h-full object-cover object-top" />
 
                                 {/* Soft Top & Bottom Liquid Glass Refraction Sheen */}
                                 <div
@@ -3451,207 +3314,37 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                   <div className="flex-1 flex flex-col min-h-0">
                     {/* Upper Apple MapKit Stage */}
                     <div
-                      onWheel={handleMapWheel}
-                      onMouseDown={handleMapMouseDown}
-                      onMouseMove={handleMapMouseMove}
-                      onMouseUp={handleMapMouseUp}
-                      onMouseLeave={handleMapMouseUp}
-                      onTouchStart={handleMapTouchStart}
-                      onTouchMove={handleMapTouchMove}
-                      onTouchEnd={handleMapTouchEnd}
-                      className="relative -mx-5 -mt-[124px] mb-0 flex-1 h-full overflow-hidden select-none touch-none cursor-grab active:cursor-grabbing bg-[var(--map-land)] transition-all duration-500"
+                      ref={mapSurface}
+                      aria-label="Live map"
+                      className="relative -mx-5 -mt-[124px] flex-1 overflow-hidden bg-[var(--map-land)]"
                     >
-                      <div
-                        style={{
-                          transform: `translate(${mapPan.x}px, ${mapPan.y}px) scale(${mapZoom})`,
-                          transformOrigin: '50% 48%'
-                        }}
-                        className="absolute inset-0 transition-transform duration-150 ease-out"
-                      >
-                        <svg
-                          viewBox="0 0 400 320"
-                          className="w-full h-full object-cover"
-                          preserveAspectRatio="xMidYMid slice"
-                        >
-                          <defs>
-                            <linearGradient id="appleMapWater" x1="0" y1="0" x2="1" y2="1">
-                              <stop offset="0%" stopColor="var(--map-water-1)" />
-                              <stop offset="100%" stopColor="var(--map-water-2)" />
-                            </linearGradient>
-                            <linearGradient id="appleParkGreen" x1="0" y1="0" x2="0" y2="1">
-                              <stop offset="0%" stopColor="var(--map-park-1)" />
-                              <stop offset="100%" stopColor="var(--map-park-2)" />
-                            </linearGradient>
-                          </defs>
-
-                          <rect width="400" height="320" fill="var(--map-land)" />
-
-                          <polygon
-                            points="212,24 338,18 346,118 220,126"
-                            fill="url(#appleParkGreen)"
-                          />
-                          <polygon
-                            points="12,182 148,170 156,246 18,256"
-                            fill="url(#appleParkGreen)"
-                            opacity="0.85"
-                          />
-                          <polygon
-                            points="296,142 388,136 392,188 302,196"
-                            fill="url(#appleParkGreen)"
-                            opacity="0.75"
-                          />
-
-                          <g fill="var(--map-building)" stroke="var(--map-street)" strokeWidth="0.6">
-                            <rect x="155" y="118" width="22" height="16" rx="2" />
-                            <rect x="195" y="132" width="26" height="14" rx="2" />
-                            <rect x="232" y="136" width="18" height="15" rx="2" />
-                            <rect x="148" y="160" width="24" height="18" rx="2" />
-                            <rect x="196" y="162" width="28" height="20" rx="2" />
-                            <rect x="92" y="128" width="32" height="18" rx="2" />
-                            <rect x="52" y="96" width="26" height="22" rx="2" />
-                          </g>
-
-                          <path
-                            d="M 105 320 Q 198 266, 272 232 T 405 186 L 405 320 L 105 320 Z"
-                            fill="url(#appleMapWater)"
-                          />
-                          <path
-                            d="M 105 320 Q 198 266, 272 232 T 405 186"
-                            stroke="var(--map-street)"
-                            strokeWidth="1.5"
-                            fill="none"
-                          />
-
-                          <g stroke="#060609" strokeLinecap="round" fill="none">
-                            <path d="M 10 172 L 185 152 L 390 128" strokeWidth="10.5" />
-                            <path d="M 185 152 L 172 10" strokeWidth="9.5" />
-                            <path d="M 185 152 L 158 310" strokeWidth="10" />
-                            <path d="M 185 152 L 368 216" strokeWidth="8.5" />
-                            <path d="M 60 85 L 335 70" strokeWidth="6.5" />
-                            <path d="M 332 10 L 356 312" strokeWidth="11.5" stroke="var(--surface-top)" />
-                          </g>
-
-                          <g stroke="var(--map-street)" strokeLinecap="round" fill="none">
-                            <path d="M 10 172 L 185 152 L 390 128" strokeWidth="8.5" />
-                            <path d="M 185 152 L 172 10" strokeWidth="7.5" />
-                            <path d="M 185 152 L 158 310" strokeWidth="8" />
-                            <path d="M 185 152 L 368 216" strokeWidth="6.5" />
-                            <path d="M 60 85 L 335 70" strokeWidth="4.8" />
-                            <path d="M 332 10 L 356 312" strokeWidth="8.5" stroke="var(--map-highway)" />
-                          </g>
-
-                          <g fontFamily="'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif">
-                            <text
-                              x="246"
-                              y="141"
-                              fontSize="8"
-                              fontWeight="600"
-                              fill="var(--map-label)"
-                              letterSpacing="0.04em"
-                            >
-                              Salem St
-                            </text>
-                            <text
-                              x="66"
-                              y="163"
-                              fontSize="8"
-                              fontWeight="600"
-                              fill="var(--map-label)"
-                              letterSpacing="0.04em"
-                            >
-                              High St
-                            </text>
-                            <text
-                              x="122"
-                              y="238"
-                              fontSize="8"
-                              fontWeight="600"
-                              fill="var(--map-label)"
-                              letterSpacing="0.04em"
-                            >
-                              Main St
-                            </text>
-                            <text
-                              x="252"
-                              y="62"
-                              fontSize="8"
-                              fontWeight="600"
-                              fill="var(--map-park-label)"
-                            >
-                              Medford Common
-                            </text>
-                            <text
-                              x="254"
-                              y="272"
-                              fontSize="8.5"
-                              fontWeight="600"
-                              fill="var(--map-water-label)"
-                              fontStyle="italic"
-                            >
-                              Mystic River
-                            </text>
-
-                            <rect
-                              x="333"
-                              y="104"
-                              width="22"
-                              height="15"
-                              rx="4"
-                              fill="var(--surface-top)"
-                              stroke="var(--accent-primary)"
-                              strokeWidth="1"
-                            />
-                            <text
-                              x="344"
-                              y="114.5"
-                              fontSize="7.5"
-                              fontWeight="700"
-                              fill="var(--accent-secondary)"
-                              textAnchor="middle"
-                            >
-                              I-93
-                            </text>
-                          </g>
-                        </svg>
-
-                        {/* User Anchor Pin: Foreground Location Icon at 11 Salem St */}
-                        <div
-                          style={{ left: '50%', top: '47%' }}
-                          className="absolute -translate-x-1/2 -translate-y-full z-40 flex flex-col items-center pointer-events-none"
-                        >
-                          <div className="relative flex flex-col items-center">
-                            {radarActive && (
-                              <span
-                                className={`absolute -bottom-2 w-8 h-8 rounded-full animate-ping opacity-45 ${
-                                  appTheme === 'violet-crimson'
-                                    ? 'bg-[#EF1E5A]'
-                                    : 'bg-[#95D5B2]'
-                                }`}
-                              />
-                            )}
-                            <div
-                              className={`relative z-10 w-8 h-8 rounded-full flex items-center justify-center border-2 border-white shadow-[0_6px_18px_rgba(0,0,0,0.65)] ${
-                                appTheme === 'violet-crimson'
-                                  ? 'bg-[#EF1E5A]'
-                                  : appTheme === 'silver-azure'
-                                  ? 'bg-[#0088CC]'
-                                  : 'bg-[#2D6A4F]'
-                              }`}
-                            >
-                              <MapPin className="w-4 h-4 text-white" />
-                            </div>
-                          </div>
-                          <span className="mt-1 px-2 py-0.5 rounded-full bg-white text-[#141518] text-[9px] font-bold shadow-md whitespace-nowrap">
-                            You • Demo map
-                          </span>
+                      {!mapCenter && (
+                        <div className="absolute inset-0 grid place-items-center">
+                          <button type="button" onClick={() => setMapLocationEnabled(true)} className="wood-glass-pill rounded-full px-4 py-2 text-xs font-semibold">
+                            {mapLocationEnabled || radarActive || showAddress ? 'Waiting for GPS…' : 'Center on my location'}
+                          </button>
                         </div>
-
+                      )}
+                      {mapCenter && (
+                        <div aria-hidden="true" data-live-map-tiles className="pointer-events-none absolute inset-0">
+                          {tiles.map(tile => <img key={tile.key} src={`https://tile.openstreetmap.org/${tile.path}`}
+                            alt="" draggable={false} width={256} height={256}
+                            className="absolute left-1/2 top-1/2 max-w-none"
+                            style={{ transform: `translate(${tile.x}px, ${tile.y}px)` }} />)}
+                        </div>
+                      )}
+                      {mapCenter && (
+                        <div aria-label="Your location" role="img" className="pointer-events-none absolute left-1/2 top-1/2 z-40 grid size-8 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-2 border-white bg-[var(--accent-primary)] text-white shadow-lg">
+                          <MapPin className="size-4" aria-hidden="true" />
+                        </div>
+                      )}
+                      <div className="pointer-events-none absolute inset-0">
                         {/* Procedural Mystery Reward Drops on Radar Map (Rare & Subtle Purple) */}
-                        {radarActive &&
+                        {mapCenter &&
                           mapRewardDrops
-                            .filter((drop) => !drop.claimed)
+                            .filter((drop) => !drop.claimed && drop.position)
                             .map((drop) => {
-                              const isInReach = drop.distanceFt <= 5;
+                              const isInReach = canOpenNearbyReward(drop);
                               return (
                                 <button
                                   key={drop.id}
@@ -3660,11 +3353,8 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                                     e.stopPropagation();
                                     handleSelectMapRewardDrop(drop);
                                   }}
-                                  style={{
-                                    left: `${drop.mapCoord.x}%`,
-                                    top: `${drop.mapCoord.y}%`
-                                  }}
-                                  className={`absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center cursor-pointer transition-all hover:scale-110 ${
+                                  style={rewardMarkerStyle(drop)}
+                                  className={`pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center cursor-pointer transition-all hover:scale-110 ${
                                     isInReach ? 'z-[45] opacity-90 hover:opacity-100' : 'z-20 opacity-60 hover:opacity-95'
                                   }`}
                                 >
@@ -3696,12 +3386,12 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                             })}
 
                         {/* Impact.com Partner Signal Silhouettes (Tiered Distance + Rarity Glow) */}
-                        {radarActive &&
+                        {mapCenter &&
                           impactSignalDrops
-                            .filter((drop) => !drop.caught)
+                            .filter((drop) => !drop.caught && drop.position)
                             .map((drop) => {
                               const { signal } = drop;
-                              const isCatchable = drop.distanceFt <= 5;
+                              const isCatchable = canOpenNearbyReward(drop);
                               const knowsRarity =
                                 drop.distanceMeters <= 50 || drop.inspected || isCatchable;
 
@@ -3734,11 +3424,8 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                                     e.stopPropagation();
                                     handleOpenImpactSignalInspect(drop);
                                   }}
-                                  style={{
-                                    left: `${drop.mapCoord.x}%`,
-                                    top: `${drop.mapCoord.y}%`
-                                  }}
-                                  className={`absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center cursor-pointer transition-transform hover:scale-110 ${
+                                  style={rewardMarkerStyle(drop)}
+                                  className={`pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center cursor-pointer transition-transform hover:scale-110 ${
                                     isCatchable ? 'z-[44]' : 'z-[26]'
                                   }`}
                                 >
@@ -3775,69 +3462,23 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                               );
                             })}
 
-                        {/* Nearby People Pins on the Map */}
-                        {radarActive &&
-                          visiblePeers.map((peer, idx) => {
-                            const isFocused = focusedMapPeer?.id === peer.id;
-                            const isHovered = hoveredMapPeerId === peer.id;
-                            const isConnected = waveStates[peer.id] === 'confirmed';
-                            return (
-                              <button
-                                key={peer.id}
-                                type="button"
-                                onMouseEnter={() => setHoveredMapPeerId(peer.id)}
-                                onMouseLeave={() => setHoveredMapPeerId(null)}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setFocusedMapPeerId(peer.id);
-                                  setSelectedPeer(peer);
-                                }}
-                                style={{
-                                  left: `${peer.mapCoord.x}%`,
-                                  top: `${peer.mapCoord.y}%`
-                                }}
-                                className={`absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center cursor-pointer ${
-                                  isConnected || isFocused || isHovered ? 'z-30' : 'z-20'
-                                }`}
-                              >
-                                <div
-                                  className={`w-10 h-10 rounded-full overflow-hidden border-2 transition-colors ${
-                                    isConnected
-                                      ? `border-[#EF1E5A] ring-4 ring-[#EF1E5A]/45 shadow-[0_0_18px_rgba(239,30,90,0.75)] ${
-                                          idx % 2 === 0
-                                            ? 'animate-cowatch-float-a'
-                                            : 'animate-cowatch-float-b'
-                                        }`
-                                      : isFocused || isHovered
-                                      ? appTheme === 'violet-crimson'
-                                        ? 'border-[#EF1E5A] ring-4 ring-[#6366FF]/45 shadow-lg'
-                                        : 'border-[#95D5B2] ring-4 ring-[#52B788]/40 shadow-lg'
-                                      : 'border-white/55 shadow-md'
-                                  }`}
-                                >
-                                  <img
-                                    src={peer.photo}
-                                    alt={peer.name}
-                                    className="w-full h-full object-cover"
-                                  />
-                                </div>
-                                <span
-                                  className={`mt-1 px-2 py-0.5 rounded-full text-[10px] font-semibold whitespace-nowrap ${
-                                    isConnected
-                                      ? 'theme-crimson-pill shadow-sm'
-                                      : isFocused || isHovered
-                                      ? 'bg-white text-[#141518] shadow-sm'
-                                      : 'wood-glass-pill text-white'
-                                  }`}
-                                >
-                                  {peer.name} • {peer.distanceLabel.replace(' away', '')}
-                                </span>
-                              </button>
-                            );
-                          })}
                       </div>
-                      {/* Floating Daily Signal Opens & 1x/Day Area Scan Pill above Bottom Menu */}
+                      {mapCenter && (
+                        <a className="absolute bottom-[122px] right-3 z-30 rounded bg-white/95 px-1.5 py-0.5 text-[10px] text-black" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a>
+                      )}
                       {radarActive && (
+                        <div className="absolute inset-x-5 top-44 z-50 flex flex-wrap gap-1.5 pointer-events-none">
+                          {visiblePeers.slice(0, 3).map(peer => (
+                            <button key={peer.id} type="button" onClick={() => setSelectedPeer(peer)}
+                              className="pointer-events-auto wood-glass-pill rounded-full px-3 py-1.5 text-xs font-semibold">@{peer.username}</button>
+                          ))}
+                          {!visiblePeers.length && (
+                            <span className="wood-glass-pill rounded-full px-3 py-1.5 text-xs">{nearbyStatus === 'Nearby is on' ? 'No members nearby yet' : nearbyStatus}</span>
+                          )}
+                        </div>
+                      )}
+                      {/* Floating Daily Signal Opens & 1x/Day Area Scan Pill above Bottom Menu */}
+                      {mapCenter && (
                         <div className="absolute inset-x-4 bottom-[86px] z-30 flex items-center justify-between gap-2 pointer-events-none">
                           <button
                             type="button"
@@ -3938,20 +3579,19 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                 {/* Elevated Identity Over Portrait Fade + Level Meter on Dark Background */}
                 <div className="relative z-20 -mt-32 space-y-3.5 px-1">
                   <div>
-                    {location ? (
+                    {showAddress ? (
                       <div className="inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 rounded-2xl px-3 py-2 wood-glass-pill">
                         <MapPin className="h-3.5 w-3.5 shrink-0 text-[#EF1E5A]" aria-hidden="true" />
-                        {location.street && <span className="text-[11px] font-semibold">{location.street}</span>}
-                        {location.town && <span className="text-[11px] text-white/80">{location.town}</span>}
-                        <button type="button" disabled={locating} onClick={() => showLocation(triggerToast)} className="text-[10px] font-semibold underline">
-                          {locating ? 'Refreshing…' : 'Refresh'}
-                        </button>
-                        <a className="text-[10px] text-white/70 underline" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" aria-label="© OpenStreetMap contributors" title="© OpenStreetMap contributors">© OSM</a>
+                        <span className="text-[11px] font-semibold">{location?.street || location?.town
+                          ? [location.street, location.town].filter(Boolean).join(', ')
+                          : addressFailed ? 'Address unavailable. Retrying…' : 'Finding your address…'}</span>
+                        <button type="button" onClick={toggleAddress} className="text-[10px] font-semibold underline">Hide</button>
+                        {location && <a className="text-[10px] text-white/70 underline" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" aria-label="© OpenStreetMap contributors">© OSM</a>}
                       </div>
                     ) : (
-                      <button type="button" disabled={locating} onClick={() => showLocation(triggerToast)} className="inline-flex items-center gap-2 rounded-2xl px-3 py-2 wood-glass-pill text-[11px] font-semibold">
+                      <button type="button" onClick={toggleAddress} className="inline-flex items-center gap-2 rounded-2xl px-3 py-2 wood-glass-pill text-[11px] font-semibold">
                         <MapPin className="h-3.5 w-3.5 shrink-0 text-[#EF1E5A]" aria-hidden="true" />
-                        {locating ? 'Finding your address…' : 'Show my address'}
+                        Show my address
                       </button>
                     )}
                   </div>
@@ -4489,7 +4129,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                       {openedImpactRewards.length === 0 ? (
                         <div className="apple-glass rounded-[26px] p-4 text-center space-y-2">
                           <p className="text-xs text-white/75 leading-relaxed">
-                            No rewards in your Wallet yet. Open a signal reward on the demo radar to try it.
+                            No rewards in your Wallet yet. Open a signal reward on the map to try it.
                           </p>
                           <button
                             type="button"
@@ -5001,7 +4641,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
 
             <div className="wood-glass-pill rounded-full p-0.5 flex items-center justify-between gap-1 shadow-2xl border border-white/20 overflow-hidden">
               {[
-                { id: 'radar', label: 'Radar', icon: Compass },
+                { id: 'radar', label: 'Map', icon: Compass },
                 { id: 'persona', label: 'Persona', icon: User }
               ].map((tab) => {
                 const IconComponent = tab.icon;
@@ -5098,265 +4738,21 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
             </div>
           )}
 
-          {/* ==================== PEER PROFILE & ICEBREAKERS SHEET MODAL ==================== */}
           {selectedPeer && (
-            <div
-              onClick={() => setSelectedPeer(null)}
-              className="absolute inset-0 z-50 bg-black/82 backdrop-blur-md flex items-end justify-center"
-            >
-              <div
-                onClick={(e) => e.stopPropagation()}
-                className="relative w-full h-[92%] bg-[var(--surface-top)] rounded-t-[36px] border-t border-white/20 flex flex-col overflow-hidden shadow-2xl"
-              >
-                {/* Pinned Top-Right Glass Close (X) Button with Generous Margin — Always Visible While Scrolling */}
-                <button
-                  type="button"
-                  onClick={() => setSelectedPeer(null)}
-                  aria-label="Close profile"
-                  className="absolute top-5 right-5 z-[60] w-10 h-10 rounded-full bg-black/60 backdrop-blur-xl border border-white/35 hover:bg-[#EF1E5A] hover:border-white/60 flex items-center justify-center text-white cursor-pointer transition-all shadow-[0_8px_24px_rgba(0,0,0,0.65)]"
-                >
-                  <X className="w-4 h-4 stroke-[2.5]" />
+            <div onClick={() => setSelectedPeer(null)} className="absolute inset-0 z-[100] flex items-center justify-center bg-black/75 p-5 pb-24">
+              <section role="dialog" aria-label={`Profile of @${selectedPeer.username}`} onClick={event => event.stopPropagation()} className="apple-glass-strong w-full rounded-3xl p-5">
+                <div className="flex justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs text-[var(--accent-secondary)]">@{selectedPeer.username}</p>
+                    <h2 className="font-editorial text-2xl">{selectedPeer.name}</h2>
+                    {selectedPeer.venueSpot && <p className="text-sm text-white/75">{selectedPeer.venueSpot}</p>}
+                  </div>
+                  <button type="button" aria-label="Close nearby profile" className="h-fit rounded-full wood-glass-pill p-2" onClick={() => setSelectedPeer(null)}><X className="size-4" /></button>
+                </div>
+                <button type="button" disabled={requestPending || requestedPeers[selectedPeer.id]} onClick={() => requestNearbyConnection(selectedPeer)} className="theme-cta-btn mt-5 w-full rounded-full px-4 py-2.5 text-sm font-semibold disabled:opacity-60">
+                  {requestedPeers[selectedPeer.id] ? 'Request sent' : requestPending ? 'Sending…' : 'Send connection request'}
                 </button>
-
-                <div className="flex-1 overflow-y-auto no-scrollbar">
-                  {/* Peer Hero Photo */}
-                  <div className="relative h-72 w-full">
-                    <img
-                      src={selectedPeer.photo}
-                      alt={selectedPeer.name}
-                      className="w-full h-full object-cover object-top"
-                    />
-                    <div
-                      className="absolute inset-0"
-                      style={{
-                        background:
-                          'linear-gradient(to bottom, rgba(16,17,22,0.2) 0%, rgba(16,17,22,0.55) 55%, var(--surface-top) 100%)'
-                      }}
-                    />
-
-                    <div className="absolute bottom-3 inset-x-5 flex items-end justify-between gap-2">
-                      <div>
-                        <span className="inline-block px-2.5 py-0.5 rounded-full wood-glass-pill-inner text-[10px] font-semibold text-[var(--accent-secondary)] mb-1">
-                          @{selectedPeer.username} • {selectedPeer.distanceLabel}
-                        </span>
-                        <h3 className="font-editorial text-3xl text-white leading-none">
-                          {selectedPeer.name}
-                        </h3>
-                        <p className="text-xs text-white/75 mt-1">
-                          {selectedPeer.venueSpot}
-                        </p>
-                      </div>
-
-                      <span className="px-3 py-1 rounded-full theme-crimson-pill text-xs font-bold shrink-0">
-                        {selectedPeer.matchScore}% Match
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="px-5 pt-2 pb-6 space-y-4">
-                    {/* Aggregated Common Ground Glass Box (Between Identity/Location & Icebreakers) */}
-                    {selectedPeer.commonGround && selectedPeer.commonGround.length > 0 && (
-                      <div className="apple-glass-strong rounded-[26px] p-4 space-y-2.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--accent-secondary)] flex items-center gap-1.5">
-                            <Sparkles className="w-3 h-3 shrink-0" />
-                            <span>Common Ground with {displayName}</span>
-                          </span>
-                          <span className="px-2 py-0.5 rounded-full wood-glass-pill-inner text-[9px] font-semibold text-white/80">
-                            Why Connect
-                          </span>
-                        </div>
-
-                        <ul className="space-y-2 pt-0.5">
-                          {selectedPeer.commonGround.map((reason, rIdx) => (
-                            <li
-                              key={rIdx}
-                              className="flex items-start gap-2.5 text-xs text-white/90 leading-relaxed"
-                            >
-                              <span
-                                className={`w-1.5 h-1.5 rounded-full mt-1.5 shrink-0 ${
-                                  appTheme === 'violet-crimson'
-                                    ? 'bg-[#EF1E5A] shadow-[0_0_8px_rgba(239,30,90,0.85)]'
-                                    : 'bg-[#95D5B2] shadow-[0_0_8px_rgba(149,213,178,0.85)]'
-                                }`}
-                              />
-                              <span>{reason}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-
-                    {/* Peer's Icebreakers & Recent Posts (Above Event RSVPs) */}
-                    <div className="space-y-2.5">
-                      <span className="text-[10px] font-semibold uppercase tracking-wider text-white/75 px-1">
-                        {selectedPeer.name}’s Icebreakers & Recent Posts
-                      </span>
-
-                      {selectedPeer.icebreakers.map((item, idx) => (
-                        <div
-                          key={idx}
-                          className="apple-glass-strong relative overflow-hidden rounded-2xl p-3.5 space-y-2"
-                        >
-                          {item.media && (
-                            <div className="pointer-events-none absolute inset-0 rounded-[inherit] overflow-hidden">
-                              <img
-                                src={
-                                  item.media.type === 'video'
-                                    ? item.media.poster
-                                    : item.media.url
-                                }
-                                alt=""
-                                aria-hidden="true"
-                                className="absolute inset-0 w-full h-full object-cover blur-[2px] scale-[1.03] opacity-50"
-                              />
-                              <div className="absolute inset-0 bg-gradient-to-br from-black/72 via-black/60 to-black/85" />
-                            </div>
-                          )}
-
-                          <div className="relative z-10 flex items-center justify-between gap-2">
-                            <span
-                              className={`text-[10px] font-semibold uppercase tracking-wider drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)] ${
-                                appTheme === 'violet-crimson'
-                                  ? 'text-[#EF1E5A]'
-                                  : 'text-[var(--accent-secondary)]'
-                              }`}
-                            >
-                              {item.platform} • {item.topic}
-                            </span>
-
-                            {item.media && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setActiveMediaLightbox({
-                                    ...item.media,
-                                    peerName: selectedPeer.name,
-                                    topic: item.topic,
-                                    platform: item.platform
-                                  })
-                                }
-                                className="flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded-full wood-glass-pill hover:bg-[#EF1E5A] transition-all cursor-pointer group"
-                              >
-                                <span className="relative w-5 h-5 rounded-full overflow-hidden shrink-0">
-                                  <img
-                                    src={
-                                      item.media.type === 'video'
-                                        ? item.media.poster
-                                        : item.media.url
-                                    }
-                                    alt={item.topic}
-                                    className="w-full h-full object-cover"
-                                  />
-                                </span>
-                                <span className="text-[10px] font-semibold text-white">
-                                  {item.media.type === 'video' ? 'Watch' : 'View'}
-                                </span>
-                              </button>
-                            )}
-                          </div>
-
-                          <p className="relative z-10 text-xs text-white/95 font-normal leading-relaxed">
-                            {item.prompt}
-                          </p>
-
-                          <div className="relative z-10 p-2.5 rounded-xl wood-glass-pill-inner text-[11px] text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)]">
-                            <span className="font-semibold">Opener: </span>“{item.opener}”
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-
-                    {/* Peer's RSVP'd Events (Below Icebreakers) */}
-                    {(() => {
-                      const peerAttendingEvents = eventsList.filter((ev) =>
-                        (ev.attendees || []).some(
-                          (guestName) =>
-                            guestName.toLowerCase() === selectedPeer.name.toLowerCase()
-                        )
-                      );
-                      if (peerAttendingEvents.length === 0) return null;
-
-                      return (
-                        <div className="space-y-2.5">
-                          {peerAttendingEvents.map((peerEv) => (
-                            <button
-                              key={`peer-rsvp-${selectedPeer.id}-${peerEv.id}`}
-                              type="button"
-                              onClick={() => {
-                                setSelectedPeer(null);
-                                setSelectedEventCard(peerEv);
-                              }}
-                              className="w-full apple-glass-strong rounded-[26px] p-4 text-left transition-all hover:bg-white/10 active:scale-[0.99] cursor-pointer flex items-center justify-between gap-3 group"
-                            >
-                              <div className="min-w-0 space-y-1">
-                                <span className="inline-block text-[10px] font-bold uppercase tracking-widest text-[var(--accent-secondary)]">
-                                  Event RSVP
-                                </span>
-                                <h4 className="font-editorial text-lg text-white leading-snug truncate group-hover:text-[var(--accent-secondary)] transition-colors">
-                                  {peerEv.title}
-                                </h4>
-                                <p className="text-xs font-medium text-white/75">
-                                  {peerEv.when}
-                                </p>
-                              </div>
-
-                              <span className="w-9 h-9 rounded-full wood-glass-pill-inner group-hover:bg-[#EF1E5A] flex items-center justify-center text-white shrink-0 transition-colors">
-                                <ChevronRight className="w-4 h-4" />
-                              </span>
-                            </button>
-                          ))}
-                        </div>
-                      );
-                    })()}
-                  </div>
-                </div>
-
-                {/* Sticky Bottom Connection & Live Conversation Controls */}
-                <div className="p-4 pb-24 border-t border-white/10 bg-[var(--surface-top)]/90 backdrop-blur-xl">
-                  {(!waveStates[selectedPeer.id] || waveStates[selectedPeer.id] === 'idle') && (
-                    <button
-                      type="button"
-                      onClick={() => handleSendWave(selectedPeer)}
-                      className="w-full py-3 rounded-full theme-cta-btn text-xs font-semibold flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
-                    >
-                      <Send className="w-3.5 h-3.5" />
-                      <span>Send Wave to Connect</span>
-                    </button>
-                  )}
-
-                  {waveStates[selectedPeer.id] === 'waved' && (
-                    <div className="p-3.5 rounded-2xl wood-glass-pill space-y-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="text-xs text-white/90">
-                          Wave accepted by <strong className="text-white">{selectedPeer.name}</strong>
-                        </div>
-                        <span className="px-2 py-0.5 rounded-full wood-glass-pill-inner text-[9px] font-semibold uppercase tracking-wider text-[#A5A6FF] flex items-center gap-1 shrink-0">
-                          <Radio className="w-2.5 h-2.5 animate-pulse" />
-                          <span>NFC / UWB Listening</span>
-                        </span>
-                      </div>
-
-                      <div className="py-2.5 px-3.5 rounded-2xl text-xs font-semibold flex items-center justify-between gap-2 animate-tap-phone-alert">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <Smartphone className="w-4 h-4 shrink-0" />
-                          <span className="leading-snug">
-                            Draw close & touch tops of iPhones together to connect
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handlePhoneTapHandshake(selectedPeer)}
-                          title="Developer simulator trigger when testing on desktop without two phones"
-                          className="px-2.5 py-1 rounded-full bg-black/45 hover:bg-black/70 text-[9px] font-bold uppercase tracking-wider text-white/90 shrink-0 cursor-pointer"
-                        >
-                          Dev Tap
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
+              </section>
             </div>
           )}
 
@@ -6662,7 +6058,8 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
           {/* ==================== IMPACT.COM PARTNER SIGNAL INSPECT & TIERED REVEAL MODAL ==================== */}
           {inspectedSignalDrop && (() => {
             const { signal } = inspectedSignalDrop;
-            const isCatchable = inspectedSignalDrop.distanceFt <= 5;
+            const isCatchable = canOpenNearbyReward(inspectedSignalDrop);
+            const hasDistance = Boolean(coords && inspectedSignalDrop.position);
             const tier2Unlocked =
               inspectedSignalDrop.distanceMeters <= 50 ||
               inspectedSignalDrop.inspected ||
@@ -6701,7 +6098,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                           ? 'Opened Reward Reveal'
                           : isCatchable
                           ? `Unlocked (${inspectedSignalDrop.distanceFt} ft • ≤ 5 ft)`
-                          : `Locked • ${inspectedSignalDrop.distanceFt} ft away (Need ≤ 5 ft)`}
+                          : hasDistance ? `Locked • ${inspectedSignalDrop.distanceFt} ft away (Need ≤ 5 ft)` : 'Waiting for GPS'}
                       </span>
                     </div>
 
@@ -6820,7 +6217,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                             Unknown {signal.category} Reward
                           </h3>
                           <p className="text-[11px] text-white/75">
-                            {inspectedSignalDrop.distanceFt > 5
+                            {!hasDistance ? 'Turn on location to find this reward' : inspectedSignalDrop.distanceFt > 5
                               ? `${inspectedSignalDrop.distanceFt} ft (${inspectedSignalDrop.distanceMeters}m) away • Must be within 5 ft to open`
                               : `${inspectedSignalDrop.distanceFt} ft away (within 5 ft) • ${signal.payoffLabel}`}
                           </p>
@@ -6828,7 +6225,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                       </div>
 
                       {/* 5-Foot Proximity Requirement Banner */}
-                      {inspectedSignalDrop.distanceFt > 5 && (
+                      {hasDistance && inspectedSignalDrop.distanceFt > 5 && (
                         <div className="p-2.5 rounded-2xl red-glass border border-[#EF1E5A]/50 flex items-center justify-between gap-2 text-[11px]">
                           <span className="flex items-center gap-1.5 font-semibold text-white">
                             <Lock className="w-3.5 h-3.5 text-[#FF85A6] shrink-0" />
@@ -6957,9 +6354,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                               <span className="flex items-center gap-1.5 font-semibold text-white">
                                 <Navigation className="w-3.5 h-3.5 text-[var(--accent-secondary)] animate-pulse shrink-0" />
                                 <span>
-                                  {userGpsCoords.isLiveHardwareGps
-                                    ? 'Live GPS Navigation Active'
-                                    : 'GPS Navigation Ready'}
+                                  {coords ? 'Live GPS' : 'Waiting for GPS'}
                                 </span>
                               </span>
                               <span className="font-bold text-[var(--accent-secondary)]">
@@ -6971,13 +6366,6 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                                 ? `Physically walk within 5 ft to open (${dailySignalOpensLeft}/3 free opens left today; 50 pts per extra open).`
                                 : `You’ve used your 3 free opens today—opening this beacon within 5 ft costs 50 pts (you have ${points} pts).`}
                             </p>
-                            <button
-                              type="button"
-                              onClick={() => handleSimulateGpsStepTowardDrop(inspectedSignalDrop)}
-                              className="w-full py-2 px-3 rounded-full wood-glass-pill hover:bg-white/15 text-[10px] font-semibold text-white/85 flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                            >
-                              <span>Dev GPS Step: Walk Closer ({inspectedSignalDrop.distanceFt} ft → {Math.max(4, inspectedSignalDrop.distanceFt - Math.min(inspectedSignalDrop.distanceFt - 4, Math.max(25, Math.round(inspectedSignalDrop.distanceFt * 0.45))))} ft)</span>
-                            </button>
                           </div>
                         )}
                       </div>
