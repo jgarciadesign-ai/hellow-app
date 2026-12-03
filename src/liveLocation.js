@@ -3,6 +3,8 @@ import { distanceMeters } from './liveMap.js';
 
 const emptyPeers = [];
 const offline = { p_lat: null, p_lon: null, p_accuracy: null };
+const maximumFixAge = 55000;
+const maximumAccuracy = 250;
 
 export function useLivePosition(enabled, onError) {
   const [position, setPosition] = useState(null);
@@ -23,6 +25,7 @@ export function useLivePosition(enabled, onError) {
     let heartbeat;
     let recentFix = null;
     let warned = false;
+    let fallbackPending = false;
     function stop() {
       generation++;
       navigator.geolocation.clearWatch(watch);
@@ -35,19 +38,30 @@ export function useLivePosition(enabled, onError) {
       const receive = fix => {
         if (generation !== current || fix.timestamp < (recentFix?.timestamp ?? 0)) return;
         if (recentFix && Date.now() - recentFix.timestamp < 18000
-          && fix.coords.accuracy > 250 && recentFix.coords.accuracy <= 250) return;
+          && fix.coords.accuracy > maximumAccuracy && recentFix.coords.accuracy <= maximumAccuracy) return;
         recentFix = fix;
         warned = false;
         setPosition(fix);
       };
-      const fail = error => {
-        if (generation !== current || warned || error.code !== 1 && recentFix?.timestamp > Date.now() - 25000) return;
+      function warn(error) {
+        if (generation !== current || warned || error.code !== 1 && recentFix?.timestamp > Date.now() - maximumFixAge) return;
         warned = true;
         if (error.code === 1) { recentFix = null; setPosition(null); }
         onErrorRef.current(error.code === 1
           ? 'Allow location for HELLOW in your browser settings, then try again.'
           : 'Waiting for a GPS fix. Check that your device’s Location Services are on.');
-      };
+      }
+      function fail(error) {
+        if (generation !== current || document.hidden) return;
+        if (error.code === 1) { warn(error); return; }
+        if (fallbackPending) return;
+        fallbackPending = true;
+        navigator.geolocation.getCurrentPosition(
+          fix => { fallbackPending = false; receive(fix); },
+          reason => { fallbackPending = false; warn(reason); },
+          { enableHighAccuracy: false, maximumAge: 10000, timeout: 6500 }
+        );
+      }
       const options = { enableHighAccuracy: true, maximumAge: 5000, timeout: 12000 };
       watch = navigator.geolocation.watchPosition(receive, fail, options);
       function refresh() {
@@ -112,7 +126,7 @@ export function useLiveAddress(enabled, position) {
 
 export function useNearby(client, enabled, position) {
   const [peers, setPeers] = useState(emptyPeers);
-  const [status, setStatus] = useState('Waiting for location…');
+  const [status, setStatus] = useState('Finding a fresh location…');
   const latest = useRef(position);
   const updateNow = useRef(null);
   const queue = useRef(Promise.resolve());
@@ -148,11 +162,11 @@ export function useNearby(client, enabled, position) {
     async function run() {
       if (stopped || document.hidden) return;
       const fix = latest.current;
-      if (!fix || Date.now() - fix.timestamp >= 25000 || fix.coords.accuracy > 250) {
+      if (!fix || Date.now() - fix.timestamp >= maximumFixAge || fix.coords.accuracy > maximumAccuracy) {
         takeOffline();
-        setStatus(fix?.coords.accuracy > 250
+        setStatus(fix?.coords.accuracy > maximumAccuracy
           ? 'Location is too broad. Enable Precise Location for your browser.'
-          : 'Waiting for location…');
+          : 'Finding a fresh location…');
         return;
       }
       if (pending || Date.now() - publishedAt < 1500) return;
@@ -176,11 +190,11 @@ export function useNearby(client, enabled, position) {
     }
 
     function visibility() {
-      if (document.hidden) takeOffline();
-      else {
-        publishedAt = 0;
-        void run();
-      }
+      // Existing presence can expire naturally when iOS briefly backgrounds the page.
+      // An explicit toggle-off still removes it immediately.
+      if (document.hidden) return;
+      publishedAt = 0;
+      void run();
     }
 
     updateNow.current = run;
@@ -193,7 +207,7 @@ export function useNearby(client, enabled, position) {
       clearInterval(timer);
       document.removeEventListener('visibilitychange', visibility);
       takeOffline();
-      setStatus('Waiting for location…');
+      setStatus('Finding a fresh location…');
     };
   }, [client, enabled]);
 

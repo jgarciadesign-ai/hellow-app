@@ -3605,7 +3605,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                           </React.Fragment>
                         );
                       })}
-                      {radarActive && (nearbyStatus.startsWith('Location is too broad') || nearbyStatus.startsWith('Nearby is temporarily unavailable')) && (
+                      {radarActive && (nearbyStatus !== 'Nearby is on') && (
                         <p role="status" className="absolute inset-x-6 top-44 z-40 mx-auto w-fit max-w-[85%] rounded-xl bg-[#181825]/95 px-3 py-2 text-center text-xs text-white">
                           {nearbyStatus}
                         </p>
