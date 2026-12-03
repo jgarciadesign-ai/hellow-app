@@ -3,9 +3,10 @@ import React, { useState, useRef, useEffect } from 'react';
 import { getRewardOdds, getSocialLevelInfo } from './progression.js';
 import ProfileSetup from './ProfileSetup.jsx';
 import { useLivePosition, useLiveAddress, useNearby } from './liveLocation.js';
+import { ConversationSteps, PartyShare, useLiveConversations } from './LiveConversation.jsx';
 import MapPhotoPin from './MapPhotoPin.jsx';
 import { useConnections } from './useConnections.js';
-import { project, screenOffset, visibleTiles, updateRewardLocation, distanceMeters, nearbyPinOffsets } from './liveMap.js';
+import { project, screenOffset, updateRewardLocation, distanceMeters, nearbyPinOffsets } from './liveMap.js';
 import ConnectionsPanel from './ConnectionsPanel.jsx';
 import ContactCard from './ContactCard.jsx';
 import {
@@ -55,6 +56,9 @@ import {
 import connectionConfirmationSound from './assets/connection-confirmation.mp3';
 // "Quest Complete (1)" by Yodguard, via Pixabay.
 import rewardOpeningSound from './assets/reward-opening.mp3';
+
+const OpenFreeMap = React.lazy(() => import('./OpenFreeMap.jsx'));
+const REWARD_REACH_FEET = 25;
 
 const DEFAULT_AVATAR_CROP = { zoom: 1.05, x: 50, y: 18 };
 
@@ -258,7 +262,7 @@ function generateImpactSignalDrops(seedOffset = 0, level = 1) {
       distanceFt: preset.distanceFt,
       distanceMeters: preset.distanceMeters,
       distanceLabel:
-        preset.distanceFt <= 5
+        preset.distanceFt <= REWARD_REACH_FEET
           ? `${preset.distanceFt} ft away`
           : `${preset.distanceMeters}m (${preset.walkMins} min)`,
       walkMinutes: preset.walkMins,
@@ -274,7 +278,7 @@ function generateImpactSignalDrops(seedOffset = 0, level = 1) {
 }
 
 function generateRandomMapRewardDrops(seedOffset = 0) {
-  // Rare procedural spawn: 1 testable drop within 5 ft (4 ft away) + 1 distant rare drop spread far across the map
+  // Rare procedural spawn: 1 testable drop within 25 ft (4 ft away) + 1 distant rare drop spread far across the map
   const dropCount = 2;
   const drops = [];
   for (let i = 0; i < dropCount; i++) {
@@ -284,7 +288,7 @@ function generateRandomMapRewardDrops(seedOffset = 0) {
     const rewardTemplate = MYSTERY_MAP_REWARD_POOL[poolIdx];
 
     if (i === 0) {
-      // First calculated drop spawns within 5 ft (4 ft away) of the user's live location
+      // First calculated drop spawns within 25 ft (4 ft away) of the user's live location
       const angle = ((seedOffset * 73) % 360) * (Math.PI / 180);
       drops.push({
         id: `drop-${seedOffset}-${i}-${Date.now()}`,
@@ -922,13 +926,79 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   const { peers: nearby, status: nearbyStatus } = useNearby(client, radarActive, position);
   const peers = React.useMemo(() => nearby.map(member => ({
     id: member.id, username: member.username, name: member.display_name, venueSpot: member.profession,
-    connectionsCount: member.connections_count, distanceLabel: 'Nearby', icebreakers: [],
+    connectionsCount: member.connections_count,
+    distanceLabel: member.approximate_feet ? `About ${member.approximate_feet} ft away` : 'Very close',
+    icebreakers: member.icebreaker_prompt ? [{ title: member.icebreaker_title, prompt: member.icebreaker_prompt }] : [],
     photo: member.avatar_url, crop: member.avatar_crop, latitude: member.map_lat, longitude: member.map_lon
   })), [nearby]);
   const [requestPending, setRequestPending] = useState(false);
   const coords = position?.coords;
   const mapCenter = coords ? project(coords.latitude, coords.longitude) : null;
-  const tiles = mapCenter ? visibleTiles(mapCenter, mapSize) : [];
+
+  const [partyPeerId, setPartyPeerId] = useState(null);
+  const [nearbySearch, setNearbySearch] = useState('');
+  const lastServerPoints = useRef(profile.points);
+  const { rows: rooms, action: conversationAction } = useLiveConversations(client, profile.id, {
+    onStarted: room => {
+      setSelectedPeer(null);
+      setShowQuickConnectSheet(false);
+      setActiveTab('persona');
+      triggerCelebration(connectionConfirmationSound, room.display_name, true);
+      void refreshConnections().catch(() => {});
+    },
+    onPoints: balance => {
+      const change = balance - lastServerPoints.current;
+      if (change > 0) {
+        setPoints(current => current + change);
+        triggerPointsPopup(change);
+      }
+      lastServerPoints.current = balance;
+    }
+  });
+  const activeRooms = rooms.filter(room => room.session_id);
+  const partyRoom = activeRooms.find(room => room.peer_id === partyPeerId);
+  const incomingParty = activeRooms.find(room => room.share_id && !room.sharing);
+  const openedParty = useRef(null);
+  useEffect(() => {
+    if (!incomingParty || incomingParty.share_id === openedParty.current) return;
+    openedParty.current = incomingParty.share_id;
+    setPartyPeerId(incomingParty.peer_id);
+  }, [incomingParty]);
+
+  function prepareConnectionAudio() {
+    void prepareCelebrationAudio(connectionConfirmationSound).catch(() => {});
+  }
+
+  async function actOnConversation(peerId, command) {
+    try {
+      await conversationAction(peerId, command);
+      if (command === 'wave') triggerToast('Wave sent.');
+      if (command === 'end') triggerToast('Conversation ended.');
+    } catch (error) {
+      triggerToast(error.message || 'Could not update the conversation.');
+    }
+  }
+
+  const nearbyOptions = [...peers, ...rooms.filter(room => !peers.some(peer => peer.id === room.peer_id))
+    .map(room => ({ id: room.peer_id, username: room.username, name: room.display_name, icebreakers: [] }))]
+    .filter(peer => `${peer.name} @${peer.username}`.toLowerCase().includes(nearbySearch.trim().toLowerCase()));
+
+  const [featuredIcebreaker, setFeaturedIcebreaker] = useState(null);
+  useEffect(() => {
+    let active = true;
+    client.from('hellow_featured_icebreakers').select('title,prompt').eq('user_id', profile.id).maybeSingle()
+      .then(({ data }) => { if (active && data) setFeaturedIcebreaker(data); });
+    return () => { active = false; };
+  }, [client, profile.id]);
+
+  async function setNearbyIcebreaker(card) {
+    const record = card ? { user_id: profile.id, title: card.title.slice(0, 80), prompt: card.prompt.slice(0, 280) } : null;
+    const table = client.from('hellow_featured_icebreakers');
+    const { error } = await (record ? table.upsert(record) : table.delete().eq('user_id', profile.id));
+    if (error) { triggerToast('Could not update your nearby icebreaker.'); return; }
+    setFeaturedIcebreaker(record);
+    triggerToast(record ? 'Icebreaker is visible to nearby members.' : 'Icebreaker removed from nearby profiles.');
+  }
 
   useEffect(() => {
     if (activeTab !== 'radar' || radarDisplayMode !== 'map' || !mapSurface.current) return;
@@ -976,7 +1046,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
 
   function canOpenNearbyReward(drop) {
     return !!drop.position && !!position && Date.now() - position.timestamp < 25000
-      && position.coords.accuracy <= 35 && distanceMeters(position.coords, drop.position) * 3.28084 <= 5;
+      && position.coords.accuracy <= 35 && distanceMeters(position.coords, drop.position) * 3.28084 <= REWARD_REACH_FEET;
   }
 
   const [selectedPeer, setSelectedPeer] = useState(null);
@@ -1054,7 +1124,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
     if (!drop) return;
     // Partner signal rewards strictly require GPS proximity <= 5 feet before opening
     if (!canOpenNearbyReward(drop)) {
-      triggerToast('Walk within 5 feet and wait for an accurate GPS fix to open.');
+      triggerToast('Walk within 25 feet and wait for an accurate GPS fix to open.');
       return;
     }
 
@@ -1233,7 +1303,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   const handleSelectMapRewardDrop = (drop) => {
     if (!drop || drop.claimed) return;
     if (!canOpenNearbyReward(drop)) {
-      triggerToast('Walk within 5 feet and wait for an accurate GPS fix to open.');
+      triggerToast('Walk within 25 feet and wait for an accurate GPS fix to open.');
       return;
     }
     if (celebrationStyle === 'confetti') {
@@ -1246,7 +1316,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   const handleOpenMysteryGiftBox = () => {
     if (!activeGiftDrop || giftBoxOpened) return;
     if (!canOpenNearbyReward(activeGiftDrop)) {
-      triggerToast('Move within 5 feet of the gift to open it.');
+      triggerToast('Move within 25 feet of the gift to open it.');
       return;
     }
     setGiftBoxOpened(true);
@@ -1271,7 +1341,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
     const nextSeed = mapRewardSeed + 1;
     setMapRewardSeed(nextSeed);
     setMapRewardDrops(generateRandomMapRewardDrops(nextSeed).map(drop => coords ? updateRewardLocation(drop, coords) : drop));
-    triggerToast('Scanned nearby radius — new mystery drop appeared within 5 ft!');
+    triggerToast('Scanned nearby radius. A new mystery drop appeared.');
   };
 
   const triggerPointsPopup = (amount = 5) => {
@@ -1438,8 +1508,8 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
     }
   };
 
-  const triggerCelebration = (sound, connectedPeerName = null) => {
-    const styleToUse = celebrationStyle || 'confetti';
+  const triggerCelebration = (sound, connectedPeerName = null, forceConfetti = false) => {
+    const styleToUse = (forceConfetti ? 'confetti' : celebrationStyle) || 'confetti';
     if (styleToUse === 'confetti') {
       void playCelebrationSound(sound);
     }
@@ -2678,6 +2748,16 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
           27%, 39% { transform: rotate(-6deg); }
           33% { transform: rotate(6deg); }
         }
+        .hellow-open-map .maplibregl-ctrl-bottom-right { bottom: 124px; right: 10px; }
+        @media (prefers-reduced-motion: no-preference) {
+          .party-avatar { animation: party-avatar-drift 4s ease-in-out infinite; }
+        }
+        @keyframes party-avatar-drift {
+          0%, 100% { transform: translate(0, 0); }
+          25% { transform: translate(2px, -1px); }
+          50% { transform: translate(-1px, 2px); }
+          75% { transform: translate(-2px, -1px); }
+        }
         .animate-cowatch-float-a {
           animation: coWatchOrbFloatA 5.4s ease-in-out infinite;
         }
@@ -2956,6 +3036,8 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
             </div>
           </div>
 
+          <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 z-[25] h-[125px] bg-gradient-to-b from-[#141518] via-[#141518]/80 to-[#141518]/0" />
+
           {/* Scrollable Content Area */}
           <div
             onScroll={activeTab === 'persona' ? handlePersonaScroll : undefined}
@@ -3172,7 +3254,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                             }
 
                             const peer = slide.peer;
-                            const isPeerConnected = Boolean(connectionByUsername.get(peer.username)?.accepted);
+                            const isPeerConnected = Boolean(connectionByUsername.get(peer.username)?.accepted || activeRooms.some(room => room.peer_id === peer.id));
                             const peerLevel = getSocialLevelInfo(
                               peer.connectionsCount
                             );
@@ -3258,19 +3340,21 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                                         {peer.name}
                                       </h3>
                                       <p className="text-[11px] text-white/70 mt-1 truncate">
-                                        {peer.venueSpot}
+                                        {[peer.venueSpot, peer.distanceLabel].filter(Boolean).join(' · ')}
                                       </p>
                                     </div>
 
-                                    <span className="w-10 h-10 rounded-full theme-cta-btn flex items-center justify-center shrink-0 shadow-md">
+                                    <button type="button" aria-label={`View @${peer.username} profile`} onClick={event => {
+                                      event.stopPropagation(); setSelectedPeer(peer);
+                                    }} className="w-10 h-10 rounded-full theme-cta-btn flex items-center justify-center shrink-0 shadow-md">
                                       <ArrowUpRight className="w-4 h-4" />
-                                    </span>
+                                    </button>
                                   </div>
 
                                   {peer.icebreakers[0] && (
                                     <div className="p-2.5 rounded-2xl wood-glass-pill">
                                       <div className="text-[9px] font-semibold uppercase tracking-wider text-[var(--accent-secondary)]">
-                                        Top Icebreaker • {peer.sharedTags[0]}
+                                        Top Icebreaker · {peer.icebreakers[0].title}
                                       </div>
                                       <p className="text-[11px] text-white/90 leading-snug line-clamp-2 mt-0.5">
                                         “{peer.icebreakers[0].prompt}”
@@ -3337,14 +3421,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                           </button>
                         </div>
                       )}
-                      {mapCenter && (
-                        <div aria-hidden="true" data-live-map-tiles className="pointer-events-none absolute inset-0">
-                          {tiles.map(tile => <img key={tile.key} src={`https://tile.openstreetmap.org/${tile.path}`}
-                            alt="" draggable={false} width={256} height={256}
-                            className="absolute left-1/2 top-1/2 max-w-none"
-                            style={{ transform: `translate(${tile.x}px, ${tile.y}px)` }} />)}
-                        </div>
-                      )}
+                      {mapCenter && <React.Suspense fallback={null}><OpenFreeMap coords={coords} /></React.Suspense>}
                       {mapCenter && (
                         <div aria-label="Your location" role="img" className="pointer-events-none absolute left-1/2 top-1/2 z-40 -translate-x-1/2 -translate-y-full">
                           <MapPhotoPin photo={profile.avatar_url} crop={profile.avatar_crop} red self />
@@ -3475,11 +3552,8 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                             })}
 
                       </div>
-                      {mapCenter && (
-                        <a className="absolute bottom-[122px] right-3 z-30 rounded bg-white/95 px-1.5 py-0.5 text-[10px] text-black" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a>
-                      )}
                       {mapCenter && radarActive && nearbyPinOffsets(visiblePeers, mapCenter, mapSize).map(({ peer, x, y }) => {
-                        const connected = Boolean(connectionByUsername.get(peer.username)?.accepted);
+                        const connected = Boolean(connectionByUsername.get(peer.username)?.accepted || activeRooms.some(room => room.peer_id === peer.id));
                         return (
                           <button key={peer.id} type="button" onClick={() => setSelectedPeer(peer)}
                             aria-label={`@${peer.username}${connected ? ', connected' : ', nearby'}`}
@@ -3607,7 +3681,6 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                           ? [location.street, location.town].filter(Boolean).join(', ')
                           : addressFailed ? 'Address unavailable. Retrying…' : 'Finding your address…'}</span>
                         <button type="button" onClick={toggleAddress} className="text-[10px] font-semibold underline">Hide</button>
-                        {location && <a className="text-[10px] text-white/70 underline" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" aria-label="© OpenStreetMap contributors">© OSM</a>}
                       </div>
                     ) : (
                       <button type="button" onClick={toggleAddress} className="inline-flex items-center gap-2 rounded-2xl px-3 py-2 wood-glass-pill text-[11px] font-semibold">
@@ -3692,225 +3765,28 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                       ) : <p className="mt-2 text-xs text-white/65">Accepted connections will appear here.</p>}
                     </section>
 
-                    {/* Active Connected Conversations & Share Screen Block */}
-                    {(() => {
-                      const activeConversationPeers = visiblePeers.filter(
-                        (p) => waveStates[p.id] === 'confirmed'
-                      );
-                      const isGroupMode =
-                        conversationSession.mode === 'group' &&
-                        activeConversationPeers.length > 1;
-                      const groupOwnerName =
-                        conversationSession.initiatorName || displayName;
-
-                      return (
-                        <div className="apple-glass rounded-[26px] p-4 space-y-3">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[11px] font-semibold uppercase tracking-wider text-white/75 flex items-center gap-1.5">
-                              <span
-                                className={`w-2 h-2 rounded-full ${
-                                  activeConversationPeers.length > 0
-                                    ? 'bg-[#EF1E5A] animate-ping'
-                                    : 'bg-white/35'
-                                }`}
-                              />
-                              <span>
-                                {activeConversationPeers.length > 0
-                                  ? `Connected Now (${activeConversationPeers.length})`
-                                  : 'Live Conversations'}
-                              </span>
-                            </span>
-
-                            <button
-                              type="button"
-                              onClick={() => {
-                                            setShowQuickConnectSheet(true);
-                              }}
-                              className="px-2.5 py-1 rounded-full wood-glass-pill-inner hover:bg-[#EF1E5A] text-[10px] font-semibold text-white flex items-center gap-1 cursor-pointer transition-colors"
-                            >
-                              <Plus className="w-3 h-3" />
-                              <span>Connect</span>
-                            </button>
+                    <section aria-label="Live conversations" className="apple-glass space-y-3 rounded-[26px] p-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="text-xs font-semibold uppercase tracking-wider text-white/75">{activeRooms.length ? `Connected now (${activeRooms.length})` : 'Live conversations'}</h3>
+                        <button type="button" className="wood-glass-pill rounded-full px-3 py-1 text-xs" onClick={() => setShowQuickConnectSheet(true)}>+ Connect</button>
+                      </div>
+                      {!activeRooms.length && <p className="text-xs text-white/70">Wave to someone nearby and confirm a phone tap together to start a conversation.</p>}
+                      {activeRooms.map(room => {
+                        const peer = peers.find(person => person.id === room.peer_id);
+                        const seconds = Math.max(0, Math.floor((Date.now() - Date.parse(room.started_at)) / 1000));
+                        return <article key={room.session_id} className="red-glass space-y-3 rounded-2xl p-3">
+                          <div className="flex items-center gap-3">
+                            <ProfileImage src={peer?.photo} alt="" className="party-avatar size-10 shrink-0 rounded-full object-cover" />
+                            <div className="min-w-0 flex-1">
+                              <p className="font-semibold">{room.display_name}</p>
+                              <p className="text-xs text-white/75">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')} · +5 pts/min</p>
+                            </div>
+                            <button type="button" onClick={() => void actOnConversation(room.peer_id, 'end')} className="theme-crimson-pill rounded-full px-3 py-2 text-xs">End</button>
                           </div>
-
-                          {activeConversationPeers.length === 0 ? (
-                            <p className="text-xs text-white/65 leading-relaxed">
-                              Tap the tops of two iPhones together after exchanging a wave to start a live conversation (+50 pts + 5 pts/min).
-                            </p>
-                          ) : isGroupMode ? (
-                            <div className="red-glass rounded-2xl p-3.5 space-y-3">
-                              <div className="flex items-center justify-between gap-2">
-                                <div>
-                                  <div className="text-xs font-bold text-white">
-                                    {groupOwnerName}’s Group ({activeConversationPeers.length})
-                                  </div>
-                                  <div className="text-[10px] text-white/80">
-                                    Shared timer: {Math.floor(conversationSession.sharedSeconds / 60)}:
-                                    {String(conversationSession.sharedSeconds % 60).padStart(2, '0')} • +5 pts/min
-                                  </div>
-                                </div>
-                                {!activeSharedScreen && (
-                                  <button
-                                    type="button"
-                                    onClick={() => setShowShareScreenPickerModal(true)}
-                                    className="px-3.5 py-2 rounded-full theme-cta-btn text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm cursor-pointer shrink-0"
-                                  >
-                                    <Cast className="w-3.5 h-3.5" />
-                                    <span>Party Share</span>
-                                  </button>
-                                )}
-                              </div>
-
-                              {activeSharedScreen && (
-                                <div className="p-2.5 rounded-xl wood-glass-pill-inner flex items-center justify-between gap-2">
-                                  <div className="flex items-center gap-2 min-w-0">
-                                    <Cast className="w-3.5 h-3.5 text-[#EF1E5A] animate-pulse shrink-0" />
-                                    <span className="text-[11px] font-semibold text-white truncate">
-                                      Party Share: {activeSharedScreen.title}
-                                    </span>
-                                  </div>
-                                  <div className="flex items-center gap-1.5 shrink-0">
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setActiveSharedScreen((prev) =>
-                                          prev ? { ...prev, minimized: false } : prev
-                                        )
-                                      }
-                                      className="px-2.5 py-1 rounded-full theme-cta-btn text-[10px] font-bold cursor-pointer"
-                                    >
-                                      Open
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        handleStopSharedScreenEverywhere(
-                                          'Ended live Party Share for the group.'
-                                        )
-                                      }
-                                      className="px-2.5 py-1 rounded-full theme-crimson-pill text-[10px] font-bold cursor-pointer"
-                                    >
-                                      End Share
-                                    </button>
-                                  </div>
-                                </div>
-                              )}
-
-                              <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/15">
-                                <div className="flex items-center -space-x-2">
-                                  {activeConversationPeers.map((ap) => (
-                                    <img
-                                      key={`grp-av-${ap.id}`}
-                                      src={ap.photo}
-                                      alt={ap.name}
-                                      className="w-7 h-7 rounded-full object-cover border border-white/40"
-                                    />
-                                  ))}
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={handleEndGroupConversation}
-                                  className="px-3 py-1 rounded-full theme-crimson-pill text-[10px] font-bold cursor-pointer"
-                                >
-                                  End Group
-                                </button>
-                              </div>
-                            </div>
-                          ) : (
-                            <div className="space-y-2.5">
-                              {activeConversationPeers.map((cp) => {
-                                const elapsed = conversationSeconds[cp.id] || 0;
-                                const mins = Math.floor(elapsed / 60);
-                                const secs = String(elapsed % 60).padStart(2, '0');
-                                return (
-                                  <div
-                                    key={`active-cp-${cp.id}`}
-                                    className="red-glass rounded-2xl p-3.5 space-y-3"
-                                  >
-                                    <div className="flex items-center justify-between gap-2.5">
-                                      <button
-                                        type="button"
-                                        onClick={() => setSelectedPeer(cp)}
-                                        className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer"
-                                      >
-                                        <img
-                                          src={cp.photo}
-                                          alt={cp.name}
-                                          className="w-10 h-10 rounded-full object-cover border border-white/40 shrink-0"
-                                        />
-                                        <div className="min-w-0">
-                                          <div className="text-xs font-bold text-white truncate">
-                                            {cp.name}
-                                          </div>
-                                          <div className="text-[10px] text-white/80 flex items-center gap-1">
-                                            <Clock className="w-3 h-3" />
-                                            <span>
-                                              {mins}:{secs} • +5 pts/min
-                                            </span>
-                                          </div>
-                                        </div>
-                                      </button>
-
-                                      <button
-                                        type="button"
-                                        onClick={() => handleCompleteConversation(cp)}
-                                        className="px-3 py-1.5 rounded-full theme-crimson-pill text-[10px] font-bold cursor-pointer shrink-0"
-                                      >
-                                        End
-                                      </button>
-                                    </div>
-
-                                    {activeSharedScreen ? (
-                                      <div className="p-2.5 rounded-xl wood-glass-pill-inner flex items-center justify-between gap-2">
-                                        <div className="flex items-center gap-2 min-w-0">
-                                          <Cast className="w-3.5 h-3.5 text-[#EF1E5A] animate-pulse shrink-0" />
-                                          <span className="text-[11px] font-semibold text-white truncate">
-                                            Party Share with {cp.name}
-                                          </span>
-                                        </div>
-                                        <div className="flex items-center gap-1.5 shrink-0">
-                                          <button
-                                            type="button"
-                                            onClick={() =>
-                                              setActiveSharedScreen((prev) =>
-                                                prev ? { ...prev, minimized: false } : prev
-                                              )
-                                            }
-                                            className="px-2.5 py-1 rounded-full theme-cta-btn text-[10px] font-bold cursor-pointer"
-                                          >
-                                            Open
-                                          </button>
-                                          <button
-                                            type="button"
-                                            onClick={() =>
-                                              handleStopSharedScreenEverywhere(
-                                                `Ended live Party Share with ${cp.name}.`
-                                              )
-                                            }
-                                            className="px-2.5 py-1 rounded-full theme-crimson-pill text-[10px] font-bold cursor-pointer"
-                                          >
-                                            End Share
-                                          </button>
-                                        </div>
-                                      </div>
-                                    ) : (
-                                      <button
-                                        type="button"
-                                        onClick={() => setShowShareScreenPickerModal(true)}
-                                        className="w-full py-2.5 rounded-full theme-cta-btn text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
-                                      >
-                                        <Cast className="w-3.5 h-3.5" />
-                                        <span>Party Share with {cp.name}</span>
-                                      </button>
-                                    )}
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })()}
+                          <button type="button" onClick={() => setPartyPeerId(room.peer_id)} className="theme-cta-btn w-full rounded-full px-3 py-2 text-sm font-semibold">Party Share with {room.display_name}</button>
+                        </article>;
+                      })}
+                    </section>
 
                     {/* My Icebreakers & Persona Highlights */}
                     <div className="space-y-2.5 pt-1">
@@ -3974,6 +3850,11 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                         );
                       })()}
 
+                      {featuredIcebreaker && <div className="apple-glass space-y-1 rounded-2xl p-3 text-xs">
+                        <div className="flex justify-between gap-2"><strong>Top icebreaker shared nearby</strong>
+                          <button type="button" className="underline" onClick={() => void setNearbyIcebreaker(null)}>Remove</button></div>
+                        <p>{featuredIcebreaker.title} · {featuredIcebreaker.prompt}</p>
+                      </div>}
                       {myCards.map((card) => (
                         <div
                           key={card.id}
@@ -3988,16 +3869,23 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                               {card.source}
                             </span>
                             <div className="flex items-center gap-1.5">
+                              {card.isCustom && card.active && <button type="button" className="wood-glass-pill-inner rounded-full px-2 py-1 text-[10px]" onClick={() => void setNearbyIcebreaker(card)}>Feature nearby</button>}
                               <button
                                 type="button"
-                                onClick={() => toggleCardVisibility(card.id)}
+                                onClick={() => {
+                                  if (card.active && featuredIcebreaker?.title === card.title && featuredIcebreaker?.prompt === card.prompt) void setNearbyIcebreaker(null);
+                                  toggleCardVisibility(card.id);
+                                }}
                                 className="px-2.5 py-0.5 rounded-full wood-glass-pill-inner text-[10px] font-semibold text-white cursor-pointer"
                               >
                                 {card.active ? 'Visible' : 'Hidden'}
                               </button>
                               <button
                                 type="button"
-                                onClick={() => handleRemoveIcebreakerCard(card)}
+                                onClick={() => {
+                                  if (featuredIcebreaker?.title === card.title && featuredIcebreaker?.prompt === card.prompt) void setNearbyIcebreaker(null);
+                                  handleRemoveIcebreakerCard(card);
+                                }}
                                 className="p-1 rounded-full wood-glass-pill-inner hover:bg-[#EF1E5A] text-white cursor-pointer"
                                 title={card.isCustom ? 'Delete card' : 'Refresh from feed'}
                               >
@@ -4769,8 +4657,21 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
             <div className="absolute inset-0 z-[121] grid place-items-end bg-black/70 p-4 pb-20" onClick={() => setShowQuickConnectSheet(false)}>
               <section role="dialog" aria-modal="true" aria-labelledby="connections-heading" onClick={event => event.stopPropagation()} className="apple-glass-strong flex max-h-full w-full flex-col gap-3 rounded-3xl p-4">
                 <div className="flex items-center justify-between">
-                  <h2 id="connections-heading" className="text-lg font-semibold">Connections</h2>
+                  <h2 id="connections-heading" className="text-lg font-semibold">Add People to Conversation</h2>
                   <button type="button" aria-label="Close connection requests" onClick={() => setShowQuickConnectSheet(false)}><X className="size-5" /></button>
+                </div>
+                <div className="min-h-16 max-h-48 space-y-2 overflow-y-auto no-scrollbar">
+                  <input aria-label="Search nearby members" placeholder="Search by name or @username" value={nearbySearch}
+                    onChange={event => setNearbySearch(event.target.value)} className="wood-glass-pill w-full rounded-xl p-2 text-base" />
+                  {nearbyOptions.length ? nearbyOptions.map(peer => {
+                    const room = rooms.find(row => row.peer_id === peer.id);
+                    return <button key={peer.id} type="button" onClick={() => { setShowQuickConnectSheet(false); setSelectedPeer(peer); }}
+                      className="wood-glass-pill flex w-full items-center gap-2 rounded-2xl p-2 text-left text-sm">
+                      <ProfileImage alt="" src={peer.photo} className="size-9 shrink-0 rounded-full object-cover" />
+                      <span className="min-w-0 flex-1"><strong>{peer.name}</strong><br/><span className="text-xs text-white/70">@{peer.username}{peer.distanceLabel && ` · ${peer.distanceLabel}`}</span></span>
+                      <span className="text-xs">{room?.session_id ? 'In chat' : room?.waved_back && !room?.waved ? 'Wave back' : 'View'}</span>
+                    </button>;
+                  }) : <p className="text-xs text-white/70">{radarActive ? 'No matching members nearby yet.' : 'Turn on Nearby to see people in range.'}</p>}
                 </div>
                 <ConnectionsPanel client={client} onChange={refreshConnections} onAccepted={name => {
                   setShowQuickConnectSheet(false);
@@ -4781,25 +4682,34 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
           )}
 
           {selectedPeer && (
-            <div onClick={() => setSelectedPeer(null)} className="absolute inset-0 z-[100] flex items-center justify-center bg-black/75 p-5 pb-24">
-              <section role="dialog" aria-label={`Profile of @${selectedPeer.username}`} onClick={event => event.stopPropagation()} className="apple-glass-strong w-full rounded-3xl p-5">
-                <div className="flex justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-xs text-[var(--accent-secondary)]">@{selectedPeer.username}</p>
-                    <h2 className="font-editorial text-2xl">{selectedPeer.name}</h2>
-                    {selectedPeer.venueSpot && <p className="text-sm text-white/75">{selectedPeer.venueSpot}</p>}
+            <div onClick={() => setSelectedPeer(null)} className="absolute inset-0 z-[116] flex items-center justify-center bg-black/75 p-5 pb-24">
+              <section role="dialog" aria-label={`Profile of @${selectedPeer.username}`} onClick={event => event.stopPropagation()} className="apple-glass-strong max-h-full w-full overflow-y-auto no-scrollbar rounded-3xl">
+                <div className="relative h-60 overflow-hidden">
+                  <ProfileImage src={selectedPeer.photo} alt={selectedPeer.name} className="absolute inset-0 size-full object-cover object-top" />
+                  <div className="absolute inset-0 bg-gradient-to-b from-black/25 via-transparent to-[#14151e]" />
+                  <div className="absolute inset-x-4 bottom-4">
+                    <p className="text-xs font-semibold text-[var(--accent-secondary)]">@{selectedPeer.username}</p>
+                    <h2 className="font-editorial text-3xl">{selectedPeer.name}</h2>
+                    <p className="text-sm text-white/75">{[selectedPeer.venueSpot, selectedPeer.distanceLabel].filter(Boolean).join(' · ')}</p>
                   </div>
-                  <button type="button" aria-label="Close nearby profile" className="h-fit rounded-full wood-glass-pill p-2" onClick={() => setSelectedPeer(null)}><X className="size-4" /></button>
+                  <button type="button" aria-label="Close nearby profile" className="absolute right-3 top-3 rounded-full wood-glass-pill p-2" onClick={() => setSelectedPeer(null)}><X className="size-4" /></button>
                 </div>
-                <button type="button" disabled={requestPending || connectionByUsername.has(selectedPeer.username)} onClick={() => requestNearbyConnection(selectedPeer)} className="theme-cta-btn mt-5 w-full rounded-full px-4 py-2.5 text-sm font-semibold disabled:opacity-60">
-                  {connectionByUsername.get(selectedPeer.username)?.accepted ? 'Connected'
-                    : connectionByUsername.get(selectedPeer.username)?.incoming ? 'Incoming request · open Connections to respond'
-                    : connectionByUsername.has(selectedPeer.username) ? 'Request sent'
-                    : requestPending ? 'Sending…' : 'Send connection request'}
-                </button>
+                <div className="space-y-3 p-4">
+                  {selectedPeer.icebreakers?.map(card => <div key={card.title} className="wood-glass-pill space-y-1 rounded-2xl p-3">
+                    <p className="text-xs font-semibold text-[var(--accent-secondary)]">Top icebreaker · {card.title}</p><p className="text-sm">{card.prompt}</p>
+                  </div>)}
+                  <ConversationSteps room={rooms.find(row => row.peer_id === selectedPeer.id)} prepareAudio={prepareConnectionAudio}
+                    onAction={command => actOnConversation(selectedPeer.id, command)} />
+                  {!connectionByUsername.has(selectedPeer.username) && <button type="button" disabled={requestPending} onClick={() => requestNearbyConnection(selectedPeer)} className="wood-glass-pill rounded-full px-3 py-2 text-xs">Send connection request by username</button>}
+                </div>
               </section>
             </div>
           )}
+
+          {partyRoom && <div className="absolute inset-0 z-[125] flex items-center bg-black/80 p-4 pb-20">
+            <PartyShare key={partyRoom.peer_id} client={client} room={partyRoom} peer={peers.find(peer => peer.id === partyRoom.peer_id)}
+              onAction={(command, args) => conversationAction(partyRoom.peer_id, command, args)} onClose={() => setPartyPeerId(null)} />
+          </div>}
 
           {/* ==================== MUTUAL REDEMPTION QR PASS MODAL ==================== */}
           {activeRedemption && (
@@ -6034,7 +5944,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                         Mystery Reward Found!
                       </h3>
                       <p className="text-xs text-white/75 leading-relaxed">
-                        You’re <strong className="text-white">{activeGiftDrop.distanceFt} ft away</strong> (within 5 ft) from a hidden HELLOW drop. Tap to open and reveal your prize!
+                        You’re <strong className="text-white">{activeGiftDrop.distanceFt} ft away</strong> (within 25 ft) from a hidden HELLOW drop. Tap to open and reveal your prize!
                       </p>
                     </div>
 
@@ -6142,8 +6052,8 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                         {caughtImpactReward
                           ? 'Opened Reward Reveal'
                           : isCatchable
-                          ? `Unlocked (${inspectedSignalDrop.distanceFt} ft • ≤ 5 ft)`
-                          : hasDistance ? `Locked • ${inspectedSignalDrop.distanceFt} ft away (Need ≤ 5 ft)` : 'Waiting for GPS'}
+                          ? `Unlocked (${inspectedSignalDrop.distanceFt} ft • ≤ 25 ft)`
+                          : hasDistance ? `Locked • ${inspectedSignalDrop.distanceFt} ft away (Need ≤ 25 ft)` : 'Waiting for GPS'}
                       </span>
                     </div>
 
@@ -6262,22 +6172,22 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                             Unknown {signal.category} Reward
                           </h3>
                           <p className="text-[11px] text-white/75">
-                            {!hasDistance ? 'Turn on location to find this reward' : inspectedSignalDrop.distanceFt > 5
-                              ? `${inspectedSignalDrop.distanceFt} ft (${inspectedSignalDrop.distanceMeters}m) away • Must be within 5 ft to open`
-                              : `${inspectedSignalDrop.distanceFt} ft away (within 5 ft) • ${signal.payoffLabel}`}
+                            {!hasDistance ? 'Turn on location to find this reward' : inspectedSignalDrop.distanceFt > REWARD_REACH_FEET
+                              ? `${inspectedSignalDrop.distanceFt} ft (${inspectedSignalDrop.distanceMeters}m) away • Must be within 25 ft to open`
+                              : `${inspectedSignalDrop.distanceFt} ft away (within 25 ft) • ${signal.payoffLabel}`}
                           </p>
                         </div>
                       </div>
 
                       {/* 5-Foot Proximity Requirement Banner */}
-                      {hasDistance && inspectedSignalDrop.distanceFt > 5 && (
+                      {hasDistance && inspectedSignalDrop.distanceFt > REWARD_REACH_FEET && (
                         <div className="p-2.5 rounded-2xl red-glass border border-[#EF1E5A]/50 flex items-center justify-between gap-2 text-[11px]">
                           <span className="flex items-center gap-1.5 font-semibold text-white">
                             <Lock className="w-3.5 h-3.5 text-[#FF85A6] shrink-0" />
-                            <span>Locked until you are within 5 feet</span>
+                            <span>Locked until you are within 25 feet</span>
                           </span>
                           <span className="px-2 py-0.5 rounded-full bg-black/50 text-[10px] font-bold text-white/90 shrink-0">
-                            {inspectedSignalDrop.distanceFt - 5} ft to go
+                            {inspectedSignalDrop.distanceFt - REWARD_REACH_FEET} ft to go
                           </span>
                         </div>
                       )}
@@ -6408,8 +6318,8 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                             </div>
                             <p className="text-[10px] text-white/70 leading-relaxed">
                               {dailySignalOpensLeft > 0
-                                ? `Physically walk within 5 ft to open (${dailySignalOpensLeft}/3 free opens left today; 50 pts per extra open).`
-                                : `You’ve used your 3 free opens today—opening this beacon within 5 ft costs 50 pts (you have ${points} pts).`}
+                                ? `Physically walk within 25 ft to open (${dailySignalOpensLeft}/3 free opens left today; 50 pts per extra open).`
+                                : `You’ve used your 3 free opens today—opening this beacon within 25 ft costs 50 pts (you have ${points} pts).`}
                             </p>
                           </div>
                         )}
