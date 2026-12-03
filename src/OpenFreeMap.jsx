@@ -1,31 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
 import { Map as MapLibreMap, setWorkerUrl } from 'maplibre-gl';
-import { getPosition } from 'suncalc';
 import { project, visibleStreetTiles } from './liveMap.js';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import 'maplibre-gl/dist/maplibre-gl.css';
 
 setWorkerUrl(workerUrl);
 
-function isDaylight({ latitude, longitude }) {
-  // The geometric horizon corrected for the apparent edge of the sun at sunrise.
-  return getPosition(new Date(), latitude, longitude).altitude >= -0.833 * Math.PI / 180;
-}
-
-function mapStyle(coords) {
-  return `https://tiles.openfreemap.org/styles/${isDaylight(coords) ? 'bright' : 'dark'}`;
-}
-
-export default function OpenFreeMap({ coords, size }) {
+export default function OpenFreeMap({ coords, size, daylight }) {
+  const styleUrl = `https://tiles.openfreemap.org/styles/${daylight ? 'bright' : 'dark'}`;
   const element = useRef(null);
   const map = useRef(null);
   const style = useRef('');
-  const initial = useRef(coords);
+  const initial = useRef({ coords, styleUrl });
   const [renderState, setRenderState] = useState("loading");
 
   useEffect(() => {
-    const { latitude, longitude } = initial.current;
-    style.current = mapStyle(initial.current);
+    const { latitude, longitude } = initial.current.coords;
+    style.current = initial.current.styleUrl;
     let instance;
     try {
       instance = new MapLibreMap({
@@ -50,19 +41,16 @@ export default function OpenFreeMap({ coords, size }) {
   }, []);
 
   useEffect(() => {
-    const update = () => {
-      const nextStyle = mapStyle(coords);
-      if (map.current && style.current !== nextStyle) {
-        setRenderState('fallback');
-        map.current.setStyle(nextStyle);
-        style.current = nextStyle;
-      }
-    };
+    if (map.current && style.current !== styleUrl) {
+      setRenderState('fallback');
+      map.current.setStyle(styleUrl);
+      style.current = styleUrl;
+    }
+  }, [styleUrl]);
+
+  useEffect(() => {
     map.current?.jumpTo({ center: [coords.longitude, coords.latitude] });
-    update();
-    const timer = setInterval(update, 30000);
-    return () => clearInterval(timer);
-  }, [coords]);
+  }, [coords.latitude, coords.longitude]);
 
   useEffect(() => { map.current?.resize(); }, [size.width, size.height]);
 
@@ -71,7 +59,7 @@ export default function OpenFreeMap({ coords, size }) {
   return (
     <div aria-label="Street map" className="pointer-events-none absolute inset-0 overflow-hidden">
       {fallbackTiles.length > 0 && <div data-map-fallback className="absolute inset-0" style={{
-        filter: isDaylight(coords) ? undefined : 'invert(.86) hue-rotate(175deg) brightness(.93) contrast(1.18)'
+        filter: daylight ? undefined : 'invert(.86) hue-rotate(175deg) brightness(.93) contrast(1.18)'
       }}>
         {fallbackTiles.map(tile => <img key={tile.key} src={`https://tile.openstreetmap.org/${tile.path}`}
           alt="" width={256} height={256} draggable={false}

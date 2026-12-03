@@ -3,7 +3,8 @@ import React, { useState, useRef, useEffect } from 'react';
 import { getRewardOdds, getSocialLevelInfo } from './progression.js';
 import ProfileSetup from './ProfileSetup.jsx';
 import { useLivePosition, useLiveAddress, useNearby } from './liveLocation.js';
-import { ConversationSteps, PartyShare, useLiveConversations, usePhoneTap } from './LiveConversation.jsx';
+import { ConversationSteps, PartyShare, useLiveConversations, usePhoneShake } from './LiveConversation.jsx';
+import { useMapDaylight } from './mapDaylight.js';
 import MapPhotoPin from './MapPhotoPin.jsx';
 import { project, screenOffset, updateRewardLocation, distanceMeters, nearbyPinOffsets } from './liveMap.js';
 import ContactCard from './ContactCard.jsx';
@@ -926,6 +927,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
     photo: member.avatar_url, crop: member.avatar_crop, latitude: member.map_lat, longitude: member.map_lon
   })), [nearby]);
   const coords = position?.coords;
+  const daylight = useMapDaylight(coords);
   const mapCenter = coords ? project(coords.latitude, coords.longitude) : null;
 
   const [partyRoomId, setPartyRoomId] = useState(null);
@@ -940,9 +942,11 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
       setOutgoingWave(null);
       setShowQuickConnectSheet(false);
       setActiveTab('persona');
+      setLastEngagementAt(Date.now());
       triggerCelebration(connectionConfirmationSound, room.display_name, true);
       void onRefreshConnections().catch(() => {});
     },
+    onEnded: () => triggerToast('Conversation ended.'),
     onPoints: balance => {
       const change = balance - lastServerPoints.current;
       if (change > 0) {
@@ -972,13 +976,12 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   async function actOnConversation(peerId, command) {
     try {
       await conversationAction(peerId, command);
-      if (command === 'end') triggerToast('Conversation ended.');
     } catch (error) {
       triggerToast(error.message || 'Could not update the conversation.');
     }
   }
 
-  const phoneTap = usePhoneTap(rooms, id => actOnConversation(id, 'tap'));
+  const phoneShake = usePhoneShake(rooms, id => actOnConversation(id, 'shake'));
   const incomingWave = rooms.find(room => room.waved_back && !room.waved && !room.session_id && !dismissedWaves.includes(room.peer_id));
   const wavePeer = incomingWave
     ? peers.find(peer => peer.id === incomingWave.peer_id) || { id: incomingWave.peer_id, name: incomingWave.display_name, username: incomingWave.username }
@@ -1000,7 +1003,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   async function wave(peer, back = false) {
     if (wavePending) return;
     prepareConnectionAudio();
-    phoneTap.arm(peer.id);
+    phoneShake.arm(peer.id);
     setWavePending(true);
     try {
       await conversationAction(peer.id, 'wave');
@@ -1080,8 +1083,6 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   const [showAddConversationModal, setShowAddConversationModal] = useState(false);
   const [showQuickConnectSheet, setShowQuickConnectSheet] = useState(false);
   const [pointsPopups, setPointsPopups] = useState([]);
-  const [tapHandshakePeer, setTapHandshakePeer] = useState(null);
-  const [isSimulatingPhoneTap, setIsSimulatingPhoneTap] = useState(false);
 
   // Live Share Screen / Co-Watch State for Active Conversations
   const [showShareScreenPickerModal, setShowShareScreenPickerModal] = useState(false);
@@ -1765,91 +1766,6 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
     const scrollTop = e.currentTarget.scrollTop;
     setPersonaHeaderVisible(scrollTop < 210);
   };
-
-  const handleSendWave = (peer) => {
-    if (celebrationStyle === 'confetti') {
-      // Unlock audio during the button tap for a later NFC or motion confirmation.
-      void prepareCelebrationAudio(connectionConfirmationSound).catch(() => {});
-    }
-    setWaveStates((prev) => ({ ...prev, [peer.id]: 'waved' }));
-    triggerToast(`Wave sent to ${peer.name}! Tap the tops of your iPhones together or tap Accept.`);
-  };
-
-  const handlePhoneTapHandshake = (peer) => {
-    if (!peer || isSimulatingPhoneTap) return;
-    setIsSimulatingPhoneTap(true);
-    setTapHandshakePeer(peer);
-
-    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-      navigator.vibrate([35, 45, 70]);
-    }
-
-    setTimeout(() => {
-      setIsSimulatingPhoneTap(false);
-      setTapHandshakePeer(null);
-      handleConfirmHello(peer);
-    }, 1150);
-  };
-
-  // Real Hardware Proximity / NFC / Top-of-Phone Contact Listener for Waved Peers
-  useEffect(() => {
-    const wavedPeerId = Object.keys(waveStates).find(
-      (id) => waveStates[id] === 'waved'
-    );
-    if (!wavedPeerId) return;
-    const targetPeer = peers.find((p) => p.id === wavedPeerId);
-    if (!targetPeer) return;
-
-    let nfcAbortController = null;
-
-    // 1. Web NFC Reader (Triggers when two phones touch tops in supported mobile browsers)
-    if (typeof window !== 'undefined' && 'NDEFReader' in window) {
-      try {
-        nfcAbortController = new AbortController();
-        const ndef = new window.NDEFReader();
-        ndef
-          .scan({ signal: nfcAbortController.signal })
-          .then(() => {
-            ndef.onreading = () => {
-              handlePhoneTapHandshake(targetPeer);
-            };
-          })
-          .catch(() => {
-            // NFC permission not granted or unsupported on current device
-          });
-      } catch {
-        // Ignore if sandboxed
-      }
-    }
-
-    // 2. Physical Proximity / Gentle Top-Edge Bump Sensor (DeviceMotion)
-    const handleDeviceMotion = (event) => {
-      const acc = event.acceleration || event.accelerationIncludingGravity;
-      if (!acc) return;
-      const magnitude = Math.hypot(acc.x || 0, acc.y || 0, acc.z || 0);
-      // Detect intentional gentle phone-to-phone tap impulse when waved peer is ready
-      if (event.acceleration && magnitude > 14 && magnitude < 32) {
-        handlePhoneTapHandshake(targetPeer);
-      }
-    };
-
-    if (typeof window !== 'undefined') {
-      window.addEventListener('devicemotion', handleDeviceMotion);
-    }
-
-    return () => {
-      if (nfcAbortController) {
-        try {
-          nfcAbortController.abort();
-        } catch {
-          // Ignore abort cleanup
-        }
-      }
-      if (typeof window !== 'undefined') {
-        window.removeEventListener('devicemotion', handleDeviceMotion);
-      }
-    };
-  }, [waveStates, peers]);
 
   const startSingleConversationWithPeer = (peer, initiatorName = displayName) => {
     setLastEngagementAt(Date.now());
@@ -3123,7 +3039,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                       : addressFailed ? 'Address unavailable' : 'Finding your address…'}</span>
                   </div>}
                   {radarDisplayMode === 'map' && mapCenter && (
-                    <div aria-label="Map attribution" className="pointer-events-auto absolute inset-x-0 top-full mx-auto flex w-max items-center justify-center gap-1.5 rounded bg-[#15151e]/95 px-2 py-1 text-[10px] leading-none text-[#a5a6ad]">
+                    <div aria-label="Map attribution" className={`pointer-events-auto absolute inset-x-0 top-full mx-auto flex w-max items-center justify-center gap-1.5 rounded px-2 py-1 text-[10px] leading-none ${daylight ? "text-[#b5b8c0] [text-shadow:0_1px_2px_#343641]" : "bg-[#15151e]/95 text-[#a5a6ad]"}`}>
                       <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer" className="underline underline-offset-2">© OpenMapTiles</a>
                       <span aria-hidden="true">·</span>
                       <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="underline underline-offset-2">© OpenStreetMap contributors</a>
@@ -3451,7 +3367,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                           </button>
                         </div>
                       )}
-                      {mapCenter && <React.Suspense fallback={null}><OpenFreeMap coords={coords} size={mapSize} /></React.Suspense>}
+                      {mapCenter && <React.Suspense fallback={null}><OpenFreeMap coords={coords} size={mapSize} daylight={daylight} /></React.Suspense>}
                       {mapCenter && (
                         <div aria-label="Your location" role="img" className="pointer-events-none absolute left-1/2 top-1/2 z-40 -translate-x-1/2 -translate-y-full">
                           <MapPhotoPin photo={profile.avatar_url} crop={profile.avatar_crop} red self />
@@ -3610,53 +3526,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                           {nearbyStatus}
                         </p>
                       )}
-                      {/* Floating Daily Signal Opens & 1x/Day Area Scan Pill above Bottom Menu */}
-                      {mapCenter && (
-                        <div className="absolute inset-x-4 bottom-[86px] z-30 flex items-center justify-between gap-2 pointer-events-none">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              const nextTarget =
-                                impactSignalDrops.find((d) => !d.caught) ||
-                                impactSignalDrops[0];
-                              if (nextTarget) handleOpenImpactSignalInspect(nextTarget);
-                            }}
-                            className="pointer-events-auto px-3 py-1.5 rounded-full wood-glass-pill hover:bg-white/15 text-[10px] font-semibold text-white flex items-center gap-1.5 shadow-lg cursor-pointer transition-colors"
-                          >
-                            <Eye className="w-3.5 h-3.5 text-[var(--accent-secondary)]" />
-                            <span>
-                              {dailySignalOpensLeft > 0 ? (
-                                <>
-                                  Opens: <strong>{dailySignalOpensLeft}/3</strong> free
-                                </>
-                              ) : (
-                                <>
-                                  Extra Opens: <strong>50 pts</strong>
-                                </>
-                              )}
-                            </span>
-                          </button>
 
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleRefreshImpactSignals();
-                            }}
-                            className={`pointer-events-auto px-3 py-1.5 rounded-full text-[10px] font-semibold flex items-center gap-1 shadow-lg transition-colors ${
-                              dailyAreaScansLeft > 0
-                                ? 'wood-glass-pill hover:bg-[#EF1E5A] text-white cursor-pointer'
-                                : 'wood-glass-pill-inner text-white/50 cursor-not-allowed'
-                            }`}
-                          >
-                            <Sparkles className="w-3 h-3 text-[var(--accent-secondary)]" />
-                            <span>
-                              {dailyAreaScansLeft > 0 ? 'Scan Area (1/1)' : 'Scanned Today'}
-                            </span>
-                          </button>
-                        </div>
-                      )}
                     </div>
                   </div>
                 )}
@@ -3779,7 +3649,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                         <h3 className="text-xs font-semibold uppercase tracking-wider text-white/75">{liveRoom ? `Live conversation · ${liveMembers.length + 1} people` : 'Live conversations'}</h3>
                         <button type="button" className="wood-glass-pill rounded-full px-3 py-1 text-xs" onClick={() => setShowQuickConnectSheet(true)}>+ Connect</button>
                       </div>
-                      {!activeRooms.length && <p className="text-xs text-white/70">Wave to someone nearby and confirm a phone tap together to start a conversation.</p>}
+                      {!activeRooms.length && <p className="text-xs text-white/70">Wave to someone nearby, then each shake your own phone to start a conversation.</p>}
                       {activeRooms.map(room => {
                         const seconds = Math.max(0, Math.floor((Date.now() - Date.parse(room.started_at)) / 1000));
                         return <article key={room.session_id} className="red-glass space-y-3 rounded-2xl p-3">
@@ -4532,6 +4402,54 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
             }}
           />
 
+          {/* Floating Daily Signal Opens & 1x/Day Area Scan Pill above Bottom Menu */}
+          {activeTab === 'radar' && radarDisplayMode === 'map' && mapCenter && (
+            <div className="absolute inset-x-4 bottom-[86px] z-[117] flex items-center justify-between gap-2 pointer-events-none">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const nextTarget =
+                    impactSignalDrops.find((d) => !d.caught) ||
+                    impactSignalDrops[0];
+                  if (nextTarget) handleOpenImpactSignalInspect(nextTarget);
+                }}
+                className="pointer-events-auto px-3 py-1.5 rounded-full wood-glass-pill hover:bg-white/15 text-[10px] font-semibold text-white flex items-center gap-1.5 shadow-lg cursor-pointer transition-colors"
+              >
+                <Eye className="w-3.5 h-3.5 text-[var(--accent-secondary)]" />
+                <span>
+                  {dailySignalOpensLeft > 0 ? (
+                    <>
+                      Opens: <strong>{dailySignalOpensLeft}/3</strong> free
+                    </>
+                  ) : (
+                    <>
+                      Extra Opens: <strong>50 pts</strong>
+                    </>
+                  )}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleRefreshImpactSignals();
+                }}
+                className={`pointer-events-auto px-3 py-1.5 rounded-full text-[10px] font-semibold flex items-center gap-1 shadow-lg transition-colors ${
+                  dailyAreaScansLeft > 0
+                    ? 'wood-glass-pill hover:bg-[#EF1E5A] text-white cursor-pointer'
+                    : 'wood-glass-pill-inner text-white/50 cursor-not-allowed'
+                }`}
+              >
+                <Sparkles className="w-3 h-3 text-[var(--accent-secondary)]" />
+                <span>
+                  {dailyAreaScansLeft > 0 ? 'Scan Area (1/1)' : 'Scanned Today'}
+                </span>
+              </button>
+            </div>
+          )}
+
           {/* ==================== FLOATING BOTTOM NAVIGATION BAR (ICON-ONLY + CENTER LIQUID GLASS PLUS) ==================== */}
           <nav className="absolute bottom-4 inset-x-5 z-[120] pointer-events-auto">
             {/* Hidden Optical SVG Filter: Frost 0, Refraction 100, Depth 20, Dispersion 100, Light -60° */}
@@ -4708,9 +4626,9 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                   {selectedPeer.icebreakers?.map(card => <div key={card.title} className="wood-glass-pill space-y-1 rounded-2xl p-3">
                     <p className="text-xs font-semibold text-[var(--accent-secondary)]">Top icebreaker · {card.title}</p><p className="text-sm">{card.prompt}</p>
                   </div>)}
-                  <ConversationSteps room={activePeerIds.has(selectedPeer.id) ? liveRoom : rooms.find(row => row.peer_id === selectedPeer.id)} listening={phoneTap.listening(selectedPeer.id)} inviting={Boolean(liveRoom)}
+                  <ConversationSteps room={activePeerIds.has(selectedPeer.id) ? liveRoom : rooms.find(row => row.peer_id === selectedPeer.id)} listening={phoneShake.listening(selectedPeer.id)} inviting={Boolean(liveRoom)}
                     onWave={() => void wave(selectedPeer, rooms.some(row => row.peer_id === selectedPeer.id && row.waved_back))}
-                    onTap={() => { prepareConnectionAudio(); void actOnConversation(selectedPeer.id, 'tap'); }}
+                    onEnableMotion={() => { prepareConnectionAudio(); phoneShake.arm(selectedPeer.id); }}
                     onEnd={() => void actOnConversation(selectedPeer.id, 'end')} />
                   {Number.isFinite(selectedPeer.latitude) && <button type="button" className="wood-glass-pill rounded-full px-3 py-2 text-xs" onClick={() => {
                     setActiveTab('radar'); setRadarDisplayMode('map'); setSelectedPeer(null);
@@ -5796,69 +5714,6 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                     </div>
                   </div>
                 )}
-              </div>
-            </div>
-          )}
-
-          {/* ==================== IPHONE TAP-TO-CONNECT NAMEDROP-STYLE RIPPLE OVERLAY ==================== */}
-          {tapHandshakePeer && (
-            <div className="absolute inset-0 z-[82] bg-black/80 backdrop-blur-xl flex flex-col items-center justify-center p-6 pb-24 text-center select-none pointer-events-auto">
-              {/* Top-Edge Luminous Ripple Bridge (Simulates Two iPhone Tops Touching) */}
-              <div className="absolute top-0 inset-x-0 h-56 overflow-hidden pointer-events-none flex items-start justify-center">
-                <div
-                  className="w-80 h-80 -mt-40 rounded-full animate-ping opacity-45"
-                  style={{
-                    background:
-                      appTheme === 'violet-crimson'
-                        ? 'radial-gradient(circle, #EF1E5A 0%, #6366FF 52%, transparent 74%)'
-                        : appTheme === 'silver-azure'
-                        ? 'radial-gradient(circle, #0088CC 0%, #ECECEC 52%, transparent 74%)'
-                        : 'radial-gradient(circle, #95D5B2 0%, #2D6A4F 52%, transparent 74%)'
-                  }}
-                />
-                <div
-                  className="absolute top-0 w-64 h-28 rounded-b-full blur-2xl opacity-90"
-                  style={{
-                    background:
-                      appTheme === 'violet-crimson'
-                        ? 'linear-gradient(180deg, #FF477E 0%, #6366FF 65%, transparent 100%)'
-                        : appTheme === 'silver-azure'
-                        ? 'linear-gradient(180deg, #5CC4F8 0%, #0088CC 65%, transparent 100%)'
-                        : 'linear-gradient(180deg, #B7E4C7 0%, #40916C 65%, transparent 100%)'
-                  }}
-                />
-              </div>
-
-              <div className="relative z-10 apple-glass-strong rounded-[34px] p-6 w-full max-w-[310px] space-y-4 shadow-2xl border border-white/25">
-                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full wood-glass-pill-inner text-[10px] font-bold uppercase tracking-widest text-[var(--accent-secondary)]">
-                  <Smartphone className="w-3 h-3" />
-                  <span>iPhone Proximity Tap</span>
-                </div>
-
-                <div className="flex items-center justify-center -space-x-3 py-1">
-                  <ProfileImage
-                    src={profilePhoto}
-                    alt={displayName}
-                    className="w-16 h-16 rounded-full object-cover border-2 border-white shadow-lg"
-                  />
-                  <div className="w-8 h-8 rounded-full theme-crimson-pill flex items-center justify-center text-white text-xs font-bold z-10 shadow-md animate-bounce">
-                    ⚡
-                  </div>
-                  <img
-                    src={tapHandshakePeer.photo}
-                    alt={tapHandshakePeer.name}
-                    className="w-16 h-16 rounded-full object-cover border-2 border-white shadow-lg"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <h3 className="font-editorial text-2xl text-white leading-tight">
-                    Connecting with {tapHandshakePeer.name}
-                  </h3>
-                  <p className="text-xs text-white/75">
-                    Top-of-iPhone handshake detected • Establishing live conversation (+50 pts)
-                  </p>
-                </div>
               </div>
             </div>
           )}
@@ -7042,7 +6897,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
               <div className="absolute top-20 inset-x-0 flex flex-col items-center gap-1.5 z-20 animate-bounce px-4">
                 <span className="px-4 py-1.5 rounded-full theme-cta-btn text-xs font-bold tracking-wide shadow-xl border border-white/35 flex items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5" />
-                  <span>{activeCelebration.liveConversation ? 'Connection established · +5 pts/min' : 'Connection Established! +50 pts'}</span>
+                  <span>{activeCelebration.liveConversation ? 'Handshake complete · +5 pts/min' : 'Connection Established! +50 pts'}</span>
                 </span>
                 {activeCelebration.peerName && (
                   <span className="px-3 py-0.5 rounded-full wood-glass-pill text-[10px] font-semibold text-white/95 shadow-md">

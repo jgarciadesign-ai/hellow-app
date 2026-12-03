@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Cast, X } from 'lucide-react';
 
-export function useLiveConversations(client, memberId, { onStarted, onPoints }) {
+export function useLiveConversations(client, memberId, { onStarted, onEnded, onPoints }) {
   const [rows, setRows] = useState([]);
   const current = useRef([]);
-  const callbacks = useRef({ onStarted, onPoints });
-  useEffect(() => { callbacks.current = { onStarted, onPoints }; }, [onStarted, onPoints]);
+  const callbacks = useRef({ onStarted, onEnded, onPoints });
+  useEffect(() => { callbacks.current = { onStarted, onEnded, onPoints }; }, [onStarted, onEnded, onPoints]);
   const action = useCallback(async (peerId, command, share = {}) => {
     const { error } = await client.rpc('hellow_social_action', { p_peer: peerId, p_action: command, ...share });
     if (error) throw error;
@@ -28,6 +28,7 @@ export function useLiveConversations(client, memberId, { onStarted, onPoints }) 
         const joined = before && row.members.find(member => !before.members.some(existing => existing.id === member.id));
         if (!before || joined) callbacks.current.onStarted(joined ? { ...row, display_name: joined.name } : row);
       });
+      if (previous.some(row => row.session_id) && !records.some(row => row.session_id)) callbacks.current.onEnded();
       if (records.some(row => row.session_id) || previous.some(row => row.session_id)) {
         const { data: balance } = await client.from('profiles').select('points').eq('id', memberId).single();
         if (Number.isInteger(balance?.points)) callbacks.current.onPoints(balance.points);
@@ -59,12 +60,12 @@ export function useLiveConversations(client, memberId, { onStarted, onPoints }) 
   return { rows, action: async (...args) => { await action(...args); await refresh().catch(() => {}); } };
 }
 
-export function usePhoneTap(rooms, sendTap) {
+export function usePhoneShake(rooms, sendShake) {
   const [peerId, setPeerId] = useState(null);
   const [mode, setMode] = useState('manual');
-  const send = useRef(sendTap);
+  const send = useRef(sendShake);
   const pending = useRef(false);
-  useEffect(() => { send.current = sendTap; }, [sendTap]);
+  useEffect(() => { send.current = sendShake; }, [sendShake]);
 
   function arm(id) {
     setPeerId(id);
@@ -80,18 +81,35 @@ export function usePhoneTap(rooms, sendTap) {
   const waiting = Boolean(room?.waved && room?.waved_back && !room?.session_id && !room?.tapped);
   useEffect(() => {
     if (!waiting || mode !== 'motion') return;
-    let previousMagnitude = null;
+    let previousGravity = null;
+    let previousPeak = null;
+    let reversals = 0;
     function motion(event) {
       if (pending.current || document.hidden) return;
       const linear = event.acceleration;
       const gravity = event.accelerationIncludingGravity;
-      if (linear?.x == null && gravity?.x == null) return;
-      const magnitude = gravity && Math.hypot(gravity.x || 0, gravity.y || 0, gravity.z || 0);
-      const impulse = linear?.x != null
-        ? Math.hypot(linear.x || 0, linear.y || 0, linear.z || 0)
-        : Math.abs(magnitude - (previousMagnitude ?? magnitude));
-      previousMagnitude = magnitude;
-      if (impulse < 13) return;
+      const hasLinear = [linear?.x, linear?.y, linear?.z].some(Number.isFinite);
+      const hasGravity = [gravity?.x, gravity?.y, gravity?.z].some(Number.isFinite);
+      if (!hasLinear && !hasGravity) return;
+      const raw = [gravity?.x || 0, gravity?.y || 0, gravity?.z || 0];
+      const acceleration = hasLinear ? [linear.x || 0, linear.y || 0, linear.z || 0]
+        : raw.map((value, axis) => value - (previousGravity?.[axis] ?? value));
+      previousGravity = raw;
+      const magnitude = Math.hypot(...acceleration);
+      if (magnitude < (hasLinear ? 7 : 4)) return;
+      const now = performance.now();
+      if (!previousPeak || now - previousPeak.time > 550) {
+        previousPeak = { acceleration, magnitude, time: now };
+        reversals = 0;
+        return;
+      }
+      const alignment = previousPeak.acceleration.reduce((sum, value, axis) => sum + value * acceleration[axis], 0)
+        / (previousPeak.magnitude * magnitude);
+      if (now - previousPeak.time < 55 || alignment > -0.5) return;
+      previousPeak = { acceleration, magnitude, time: now };
+      if (++reversals < 2) return;
+      previousPeak = null;
+      reversals = 0;
       pending.current = true;
       void Promise.resolve(send.current(peerId)).finally(() => { pending.current = false; });
     }
@@ -102,19 +120,18 @@ export function usePhoneTap(rooms, sendTap) {
   return { arm, listening: id => peerId === id && mode === 'motion' };
 }
 
-export function ConversationSteps({ room, listening, inviting, onWave, onTap, onEnd }) {
-  const [showFallback, setShowFallback] = useState(false);
+export function ConversationSteps({ room, listening, inviting, onWave, onEnableMotion, onEnd }) {
   if (room?.session_id) return <div className="red-glass flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-sm">
     <span>Connected now</span>
     <button type="button" className="wood-glass-pill rounded-full px-3 py-1.5 text-xs font-semibold" onClick={onEnd}>End conversation</button>
   </div>;
   if (room?.waved && room?.waved_back) return (
     <div className="space-y-2">
-      {room.tapped ? <p role="status" className="text-sm">Waiting for their tap…</p> : <>
-        <p role="status" className="text-sm">{listening ? 'Tap the tops of your phones together.' : 'Both waves received. Stay within 25 feet.'}</p>
-        {listening && !showFallback
-          ? <button type="button" className="text-xs underline" onClick={() => setShowFallback(true)}>Use an on-screen tap instead</button>
-          : <button type="button" className="theme-cta-btn rounded-full px-3 py-2 text-xs font-semibold" onClick={onTap}>Confirm tap</button>}
+      {room.tapped ? <p role="status" className="text-sm">Shake received. Waiting for them to shake…</p> : <>
+        <p role="status" className="text-sm">Come within about 10 feet and shake your own phones.</p>
+        {listening
+          ? <p className="text-xs text-white/75">Listening for both shakes.</p>
+          : <button type="button" className="theme-cta-btn rounded-full px-3 py-2 text-xs font-semibold" onClick={onEnableMotion}>Enable shake detection</button>}
       </>}
     </div>
   );
