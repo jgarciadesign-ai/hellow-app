@@ -62,13 +62,14 @@ export function updateRewardLocation(drop, coords) {
 }
 
 // Place approximate coordinates inside the visible map and keep overlapping portraits tappable.
-export function nearbyPinOffsets(peers, center, { width, height }, selfOffset = { x: 0, y: 0 }, panning = false) {
+export function nearbyPinOffsets(peers, center, { width, height }, selfOffset = { x: 0, y: 0 }, panning = false, scale = 1) {
   const maxX = Math.max(0, width / 2 - 32);
   const minY = Math.min(0, 240 - height / 2);
   const maxY = Math.max(0, height / 2 - 140);
   const points = [selfOffset];
   return peers.flatMap(peer => {
-    const offset = screenOffset(center, project(peer.latitude, peer.longitude));
+    const raw = screenOffset(center, project(peer.latitude, peer.longitude));
+    const offset = { x: raw.x * scale, y: raw.y * scale };
     const bound = ({ x, y }) => ({
       x: Math.min(maxX, Math.max(-maxX, x)),
       y: Math.min(maxY, Math.max(minY, y))
@@ -91,15 +92,19 @@ export function nearbyPinOffsets(peers, center, { width, height }, selfOffset = 
   });
 }
 
-export function visibleStreetTiles(center, { width, height }) {
-  const count = WORLD / TILE_SIZE;
+export function visibleStreetTiles(center, { width, height }, scale = 1) {
+  const stepZoom = Math.min(1, Math.floor(Math.log2(scale)));
+  const step = TILE_SIZE / 2 ** stepZoom;
+  const count = WORLD / step;
   const tiles = [];
-  for (let y = Math.max(0, Math.floor((center.y - height / 2) / TILE_SIZE));
-    y < Math.min(count, Math.ceil((center.y + height / 2) / TILE_SIZE)); y++) {
-    for (let x = Math.floor((center.x - width / 2) / TILE_SIZE);
-      x < Math.ceil((center.x + width / 2) / TILE_SIZE); x++) {
+  for (let y = Math.max(0, Math.floor((center.y - height / (2 * scale)) / step));
+    y < Math.min(count, Math.ceil((center.y + height / (2 * scale)) / step)); y++) {
+    for (let x = Math.floor((center.x - width / (2 * scale)) / step);
+      x < Math.ceil((center.x + width / (2 * scale)) / step); x++) {
       const tileX = ((x % count) + count) % count;
-      tiles.push({ key: `${x}/${y}`, path: `${MAP_ZOOM}/${tileX}/${y}.png`, x: x * TILE_SIZE - center.x, y: y * TILE_SIZE - center.y });
+      const zoom = MAP_ZOOM + stepZoom;
+      tiles.push({ key: `${zoom}/${x}/${y}`, path: `${zoom}/${tileX}/${y}.png`, size: step * scale,
+        x: (x * step - center.x) * scale, y: (y * step - center.y) * scale });
     }
   }
   return tiles;

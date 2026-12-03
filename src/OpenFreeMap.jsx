@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Map as MapLibreMap, setWorkerUrl } from 'maplibre-gl';
 import { project, visibleStreetTiles } from './liveMap.js';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
@@ -6,12 +6,12 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 
 setWorkerUrl(workerUrl);
 
-export default function OpenFreeMap({ coords, size, daylight }) {
+export default function OpenFreeMap({ coords, size, daylight, scale = 1 }) {
   const styleUrl = `https://tiles.openfreemap.org/styles/${daylight ? 'bright' : 'dark'}`;
   const element = useRef(null);
   const map = useRef(null);
   const style = useRef('');
-  const initial = useRef({ coords, styleUrl });
+  const initial = useRef({ coords, styleUrl, scale });
   const [renderState, setRenderState] = useState("loading");
 
   useEffect(() => {
@@ -20,7 +20,7 @@ export default function OpenFreeMap({ coords, size, daylight }) {
     let instance;
     try {
       instance = new MapLibreMap({
-        container: element.current, center: [longitude, latitude], zoom: 17,
+        container: element.current, center: [longitude, latitude], zoom: 17 + Math.log2(initial.current.scale),
         style: style.current, interactive: false, attributionControl: false,
         renderWorldCopies: false
       });
@@ -48,23 +48,23 @@ export default function OpenFreeMap({ coords, size, daylight }) {
     }
   }, [styleUrl]);
 
-  useEffect(() => {
-    map.current?.jumpTo({ center: [coords.longitude, coords.latitude] });
-  }, [coords.latitude, coords.longitude]);
+  useLayoutEffect(() => {
+    map.current?.jumpTo({ center: [coords.longitude, coords.latitude], zoom: 17 + Math.log2(scale) });
+  }, [coords.latitude, coords.longitude, scale]);
 
   useEffect(() => { map.current?.resize(); }, [size.width, size.height]);
 
   const fallbackTiles = renderState === 'fallback'
-    ? visibleStreetTiles(project(coords.latitude, coords.longitude), size) : [];
+    ? visibleStreetTiles(project(coords.latitude, coords.longitude), size, scale) : [];
   return (
     <div aria-label="Street map" className="pointer-events-none absolute inset-0 overflow-hidden">
       {fallbackTiles.length > 0 && <div data-map-fallback className="absolute inset-0" style={{
         filter: daylight ? undefined : 'invert(.86) hue-rotate(175deg) brightness(.93) contrast(1.18)'
       }}>
         {fallbackTiles.map(tile => <img key={tile.key} src={`https://tile.openstreetmap.org/${tile.path}`}
-          alt="" width={256} height={256} draggable={false}
+          alt="" width={tile.size} height={tile.size} draggable={false}
           className="absolute left-1/2 top-1/2 max-w-none"
-          style={{ transform: `translate(${tile.x}px, ${tile.y}px)` }} />)}
+          style={{ width: tile.size, height: tile.size, transform: `translate(${tile.x}px, ${tile.y}px)` }} />)}
       </div>}
       <div ref={element} data-map-renderer={renderState} aria-hidden="true" className="h-full w-full"
         style={{ opacity: renderState === 'ready' ? 1 : 0 }} />

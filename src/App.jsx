@@ -6,8 +6,9 @@ import { useLivePosition, useLiveAddress, useNearby } from './liveLocation.js';
 import { ConversationSteps, PartyShare, useLiveConversations, usePhoneShake } from './LiveConversation.jsx';
 import { useMapDaylight } from './mapDaylight.js';
 import { generatePointsDrops, REWARD_REACH_FEET, rewardReach } from './mapRewards.js';
+import { placeSidewalkDrops, useSidewalkCandidates } from './sidewalkDrops.js';
 import MapPhotoPin from './MapPhotoPin.jsx';
-import { project, unproject, screenOffset, updateRewardLocation, nearbyPinOffsets, distanceMeters, mapRadiusPixels, NEARBY_RADIUS_METERS } from './liveMap.js';
+import { project, unproject, screenOffset, nearbyPinOffsets, distanceMeters, mapRadiusPixels, NEARBY_RADIUS_METERS } from './liveMap.js';
 import ContactCard from './ContactCard.jsx';
 import {
   Radar,
@@ -798,12 +799,15 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   const [radarDisplayMode, setRadarDisplayMode] = useState('map');
   const [carouselIndex, setCarouselIndex] = useState(0);
   const [carouselTouchStartX, setCarouselTouchStartX] = useState(null);
-  const [mapLocationEnabled, setMapLocationEnabled] = useState(false);
+  const [mapLocationError, setMapLocationError] = useState('');
   const [mapSize, setMapSize] = useState({ width: 0, height: 0 });
   const mapSurface = useRef(null);
-  const mapDrag = useRef(null);
-  const [pannedCenter, setPannedCenter] = useState(null);
-  const position = useLivePosition(mapLocationEnabled || radarActive, message => triggerToast(message));
+  const mapPointers = useRef(new Map());
+  const gesture = useRef(null);
+  const [pannedCamera, setPannedCamera] = useState(null);
+  const pannedCenter = pannedCamera?.center;
+  const mapScale = pannedCamera?.scale || 1;
+  const position = useLivePosition(true, setMapLocationError);
   const { address: location, failed: addressFailed } = useLiveAddress(radarActive, position);
   const { peers: nearby, status: nearbyStatus } = useNearby(client, radarActive, position);
   const peers = React.useMemo(() => nearby.map(member => ({
@@ -814,37 +818,61 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
     photo: member.avatar_url, crop: member.avatar_crop, latitude: member.map_lat, longitude: member.map_lon
   })), [nearby]);
   const coords = position?.coords;
-  const daylight = useMapDaylight(coords);
+  const defaultMap = { latitude: 42.36, longitude: -71.06 };
+  const daylight = useMapDaylight(coords || defaultMap);
+  const sidewalks = useSidewalkCandidates(radarActive, coords);
   const ownMapPosition = coords ? project(coords.latitude, coords.longitude) : null;
   const mapCenter = ownMapPosition ? pannedCenter || ownMapPosition : null;
   const viewCoords = mapCenter && unproject(mapCenter);
-  const ownMapOffset = mapCenter && screenOffset(mapCenter, ownMapPosition);
-  const rangeRadius = coords && mapRadiusPixels(NEARBY_RADIUS_METERS, coords.latitude);
+  const ownMapOffset = mapCenter && scaledMapOffset(ownMapPosition);
+  function scaledMapOffset(target) {
+    const { x, y } = screenOffset(mapCenter, target);
+    return { x: x * mapScale, y: y * mapScale };
+  }
+  const rangeRadius = coords && mapRadiusPixels(NEARBY_RADIUS_METERS, coords.latitude) * mapScale;
   const viewDistance = pannedCenter && coords ? distanceMeters(coords, viewCoords) : 0;
   const outsideNearby = viewDistance >= NEARBY_RADIUS_METERS;
 
+  function mapGesture() {
+    const [first, second] = mapPointers.current.values();
+    if (!first) return null;
+    if (!second) return { x: first.x, y: first.y, span: 0 };
+    return { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2,
+      span: Math.hypot(first.x - second.x, first.y - second.y) };
+  }
+
   function startMapDrag(event) {
-    if (!mapCenter || !event.isPrimary || event.button !== 0 || event.target.closest('button, a')) return;
-    mapDrag.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, center: mapCenter, active: false };
+    if (!mapCenter || event.button !== 0 || event.target.closest('button, a') || mapPointers.current.size >= 2) return;
     event.currentTarget.setPointerCapture(event.pointerId);
+    mapPointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    gesture.current = { ...mapGesture(), center: mapCenter, scale: mapScale, active: false };
   }
 
   function moveMapDrag(event) {
-    const drag = mapDrag.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    const dx = drag.x - event.clientX;
-    const dy = drag.y - event.clientY;
-    if (!drag.active && Math.hypot(dx, dy) < 6) return;
-    drag.active = true;
-    const next = { x: drag.center.x + dx, y: drag.center.y + dy };
+    if (!mapPointers.current.has(event.pointerId) || !gesture.current || !ownMapPosition) return;
+    mapPointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    const previous = gesture.current;
+    const current = mapGesture();
+    if (!previous.active && Math.hypot(previous.x - current.x, previous.y - current.y,
+      previous.span - current.span) < 5) return;
+    previous.active = true;
+    const area = event.currentTarget.getBoundingClientRect();
+    const middle = { x: area.x + area.width / 2, y: area.y + area.height / 2 };
+    const scale = previous.span > 0 && current.span > 0
+      ? Math.min(8, Math.max(0.5, previous.scale * current.span / previous.span)) : previous.scale;
+    const next = {
+      x: previous.center.x + (previous.x - middle.x) / previous.scale - (current.x - middle.x) / scale,
+      y: previous.center.y + (previous.y - middle.y) / previous.scale - (current.y - middle.y) / scale
+    };
     const offset = screenOffset(ownMapPosition, next);
-    const limit = rangeRadius + Math.hypot(mapSize.width, mapSize.height);
-    const scale = Math.min(1, limit / Math.max(1, Math.hypot(offset.x, offset.y)));
-    setPannedCenter({ x: ownMapPosition.x + offset.x * scale, y: ownMapPosition.y + offset.y * scale });
+    const limit = mapRadiusPixels(NEARBY_RADIUS_METERS, coords.latitude) + Math.hypot(mapSize.width, mapSize.height) / scale;
+    const limitRatio = Math.min(1, limit / Math.max(1, Math.hypot(offset.x, offset.y)));
+    setPannedCamera({ scale, center: { x: ownMapPosition.x + offset.x * limitRatio, y: ownMapPosition.y + offset.y * limitRatio } });
   }
 
   function stopMapDrag(event) {
-    if (mapDrag.current?.pointerId === event.pointerId) mapDrag.current = null;
+    if (!mapPointers.current.delete(event.pointerId)) return;
+    gesture.current = mapPointers.current.size ? { ...mapGesture(), center: mapCenter, scale: mapScale, active: true } : null;
   }
 
   const [partyRoomId, setPartyRoomId] = useState(null);
@@ -973,7 +1001,6 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   function toggleNearby() {
     const enabled = !radarActive;
     if (!enabled) {
-      setMapLocationEnabled(true);
       setActiveGiftDrop(null);
       setInspectedSignalDropId(null);
       setCaughtImpactReward(null);
@@ -984,7 +1011,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   }
 
   function rewardMarkerStyle(drop) {
-    const offset = screenOffset(mapCenter, project(drop.position.latitude, drop.position.longitude));
+    const offset = scaledMapOffset(project(drop.position.latitude, drop.position.longitude));
     return { left: `calc(50% + ${offset.x}px)`, top: `calc(50% + ${offset.y}px)` };
   }
 
@@ -1065,9 +1092,10 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
 
   useEffect(() => {
     if (!coords || !radarActive) return;
-    setImpactSignalDrops(drops => drops.map(drop => updateRewardLocation(drop, coords)));
-    setMapRewardDrops(drops => drops.map(drop => updateRewardLocation(drop, coords)));
-  }, [coords, radarActive]);
+    const positioned = placeSidewalkDrops([...impactSignalDrops, ...mapRewardDrops], sidewalks.candidates, coords);
+    setImpactSignalDrops(positioned.slice(0, impactSignalDrops.length));
+    setMapRewardDrops(positioned.slice(impactSignalDrops.length));
+  }, [coords, radarActive, sidewalks.candidates]);
 
   const handleOpenImpactDrop = (drop) => {
     if (!radarActive || !drop || drop.caught) return;
@@ -1128,15 +1156,25 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   };
 
   const handleRefreshImpactSignals = () => {
-    if (!radarActive) return;
+    if (!radarActive || !coords) return;
+    if (!sidewalks.candidates.length) {
+      triggerToast(sidewalks.status || 'No mapped sidewalks for signal rewards here.');
+      return;
+    }
     if (dailyAreaScansLeft <= 0) {
       triggerToast('Daily Area Scan used (1/1 today) — inspect existing beacons or check back tomorrow!');
       return;
     }
-    setDailyAreaScansLeft(0);
     const nextSeed = mapRewardSeed + 2;
+    const signals = placeSidewalkDrops(generateImpactSignalDrops(nextSeed, userLevel.degree), sidewalks.candidates,
+      coords, mapRewardDrops.flatMap(drop => drop.position ? [drop.position] : []));
+    if (!signals.some(drop => drop.position)) {
+      triggerToast('No qualifying sidewalk spots for new signals here.');
+      return;
+    }
+    setDailyAreaScansLeft(0);
     setMapRewardSeed(nextSeed);
-    setImpactSignalDrops(generateImpactSignalDrops(nextSeed, userLevel.degree).map(drop => coords ? updateRewardLocation(drop, coords) : drop));
+    setImpactSignalDrops(signals);
     setInspectedSignalDropId(null);
     setCaughtImpactReward(null);
     triggerToast('Daily Area Scan complete (0/1 left today) — new signal silhouettes found!');
@@ -1285,9 +1323,16 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   };
 
   const handleSpawnNextCalculatedDrops = () => {
+    if (!coords) return;
     const nextSeed = mapRewardSeed + 1;
+    const drops = placeSidewalkDrops(generatePointsDrops(nextSeed), sidewalks.candidates,
+      coords, impactSignalDrops.flatMap(drop => drop.position ? [drop.position] : []));
+    if (!drops.some(drop => drop.position)) {
+      triggerToast('No qualifying sidewalk spots for new points drops here.');
+      return;
+    }
     setMapRewardSeed(nextSeed);
-    setMapRewardDrops(generatePointsDrops(nextSeed).map(drop => coords ? updateRewardLocation(drop, coords) : drop));
+    setMapRewardDrops(drops);
     triggerToast('Scanned nearby radius. New points drops appeared.');
   };
 
@@ -2606,12 +2651,22 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
         @media (prefers-reduced-motion: no-preference) {
           .map-pin-wiggle { animation: map-pin-wiggle 2.8s ease-in-out infinite; }
         }
+        .nearby-off { position: relative; }
+        .nearby-off::after {
+          content: "";
+          pointer-events: none;
+          position: absolute;
+          inset: -3px;
+          border-radius: inherit;
+          border: 2px solid #9186ff;
+          box-shadow: 0 0 12px #7969ffad;
+        }
         @media (prefers-reduced-motion: no-preference) {
-          .nearby-off { animation: nearby-off-pulse 2s ease-in-out infinite; }
+          .nearby-off::after { animation: nearby-off-pulse 1.7s ease-in-out infinite; }
         }
         @keyframes nearby-off-pulse {
-          0%, 100% { box-shadow: 0 0 0 1px #9186ffac, 0 0 7px 2px #7969ff4a; }
-          55% { box-shadow: 0 0 0 5px #8379ff70, 0 0 18px 8px #8379ff62; }
+          0%, 100% { transform: scale(.94); opacity: .7; }
+          55% { transform: scale(1.18); opacity: .98; }
         }
         @keyframes map-pin-wiggle {
           0%, 20%, 44%, 100% { transform: rotate(0); }
@@ -2965,7 +3020,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                       ? [location.street, location.town].filter(Boolean).join(', ')
                       : addressFailed ? 'Address unavailable' : 'Finding your address…'}</span>
                   </div>}
-                  {radarDisplayMode === 'map' && mapCenter && (
+                  {radarDisplayMode === 'map' && (
                     <div aria-label="Map attribution" className={`pointer-events-auto absolute inset-x-0 top-full mx-auto flex w-max items-center justify-center gap-1.5 rounded px-2 py-1 text-[10px] leading-none ${daylight ? "text-[#b5b8c0]" : "bg-[#15151e]/95 text-[#a5a6ad]"}`}>
                       <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer" className="underline underline-offset-2">© OpenMapTiles</a>
                       <span aria-hidden="true">·</span>
@@ -3289,14 +3344,12 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                       onPointerUp={stopMapDrag} onPointerCancel={stopMapDrag} onLostPointerCapture={stopMapDrag}
                       className="relative -mx-5 -mt-[124px] flex-1 touch-none select-none overflow-hidden bg-[var(--map-land)] cursor-grab active:cursor-grabbing"
                     >
-                      {!mapCenter && (
-                        <div className="absolute inset-0 grid place-items-center">
-                          <button type="button" onClick={() => setMapLocationEnabled(true)} className="wood-glass-pill rounded-full px-4 py-2 text-xs font-semibold">
-                            {mapLocationEnabled || radarActive ? 'Waiting for GPS…' : 'Center on my location'}
-                          </button>
-                        </div>
-                      )}
-                      {mapCenter && <React.Suspense fallback={null}><OpenFreeMap coords={viewCoords} size={mapSize} daylight={daylight} /></React.Suspense>}
+                      <React.Suspense fallback={null}>
+                        <OpenFreeMap coords={viewCoords || defaultMap} size={mapSize} daylight={daylight} scale={mapCenter ? mapScale : 1 / 64} />
+                      </React.Suspense>
+                      {!mapCenter && <p role="status" className="pointer-events-none absolute inset-x-5 top-44 z-40 mx-auto w-fit rounded-xl bg-[#181825]/95 px-3 py-2 text-xs">
+                        {mapLocationError || 'Finding your location…'}
+                      </p>}
                       {mapCenter && (
                         <div aria-label="Your location" role="img" className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-full" style={{
                           left: `calc(50% + ${ownMapOffset.x}px)`, top: `calc(50% + ${ownMapOffset.y}px)`
@@ -3320,7 +3373,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                                     handleSelectMapRewardDrop(drop);
                                   }}
                                   style={rewardMarkerStyle(drop)}
-                                  className={`pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center cursor-pointer transition-all hover:scale-110 ${
+                                  className={`pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center cursor-pointer transition-[opacity,scale] hover:scale-110 ${
                                     isInReach ? 'z-[44] opacity-90 hover:opacity-100' : 'z-30 opacity-75 hover:opacity-100'
                                   }`}
                                 >
@@ -3429,7 +3482,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                             })}
 
                       </div>
-                      {mapCenter && radarActive && !outsideNearby && nearbyPinOffsets(visiblePeers, mapCenter, mapSize, ownMapOffset, Boolean(pannedCenter)).map(({ peer, x, y, anchor }) => {
+                      {mapCenter && radarActive && !outsideNearby && nearbyPinOffsets(visiblePeers, mapCenter, mapSize, ownMapOffset, Boolean(pannedCenter), mapScale).map(({ peer, x, y, anchor }) => {
                         const connected = activePeerIds.has(peer.id);
                         return (
                           <React.Fragment key={peer.id}>
@@ -3461,10 +3514,13 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                               {outsideNearby ? 'Outside Nearby range' : 'Near the edge of Nearby range'}
                             </span>
                           )}
-                          <button type="button" onClick={() => setPannedCenter(null)} className="wood-glass-pill rounded-full px-3 py-1.5 text-xs font-semibold">Back to my location</button>
+                          <button type="button" onClick={() => setPannedCamera(null)} className="wood-glass-pill rounded-full px-3 py-1.5 text-xs font-semibold">Back to my location</button>
                         </div>
                       )}
-                      {radarActive && (nearbyStatus !== 'Nearby is on') && (
+                      {radarActive && mapCenter && !outsideNearby && nearbyStatus === 'Nearby is on' && !mapRewardDrops.some(drop => drop.position) && (
+                        <p role="status" className="absolute inset-x-6 top-52 z-40 mx-auto w-fit rounded-xl bg-[#181825]/95 px-3 py-2 text-center text-xs text-white">{sidewalks.status || 'No qualifying sidewalks in range'}</p>
+                      )}
+                      {radarActive && mapCenter && nearbyStatus !== 'Nearby is on' && (
                         <p role="status" className="absolute inset-x-6 top-44 z-40 mx-auto w-fit max-w-[85%] rounded-xl bg-[#181825]/95 px-3 py-2 text-center text-xs text-white">
                           {nearbyStatus}
                         </p>
@@ -5808,7 +5864,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                     </div>
 
                     <div className="flex items-center gap-2 pt-1">
-                      {mapRewardDrops.every(drop => drop.claimed) && <button
+                      {mapRewardDrops.every(drop => drop.claimed || !drop.position) && <button
                         type="button"
                         onClick={() => {
                           setActiveGiftDrop(null);
