@@ -21,7 +21,7 @@ export function useLivePosition(enabled, onError) {
     let generation = 0;
     let watch;
     let heartbeat;
-    let recentFix = 0;
+    let recentFix = null;
     let warned = false;
     function stop() {
       generation++;
@@ -33,14 +33,17 @@ export function useLivePosition(enabled, onError) {
       if (document.hidden) return;
       const current = generation;
       const receive = fix => {
-        if (generation !== current || fix.timestamp < recentFix) return;
-        recentFix = fix.timestamp;
+        if (generation !== current || fix.timestamp < (recentFix?.timestamp ?? 0)) return;
+        if (recentFix && Date.now() - recentFix.timestamp < 18000
+          && fix.coords.accuracy > 250 && recentFix.coords.accuracy <= 250) return;
+        recentFix = fix;
         warned = false;
         setPosition(fix);
       };
       const fail = error => {
-        if (generation !== current || warned || error.code !== 1 && recentFix > Date.now() - 25000) return;
+        if (generation !== current || warned || error.code !== 1 && recentFix?.timestamp > Date.now() - 25000) return;
         warned = true;
+        if (error.code === 1) { recentFix = null; setPosition(null); }
         onErrorRef.current(error.code === 1
           ? 'Allow location for HELLOW in your browser settings, then try again.'
           : 'Waiting for a GPS fix. Check that your device’s Location Services are on.');
@@ -48,7 +51,7 @@ export function useLivePosition(enabled, onError) {
       const options = { enableHighAccuracy: true, maximumAge: 5000, timeout: 12000 };
       watch = navigator.geolocation.watchPosition(receive, fail, options);
       function refresh() {
-        if (Date.now() - recentFix < 10000) return;
+        if (Date.now() - (recentFix?.timestamp ?? 0) < 10000) return;
         navigator.geolocation.getCurrentPosition(receive, fail, options);
       }
       refresh();
@@ -111,49 +114,88 @@ export function useNearby(client, enabled, position) {
   const [peers, setPeers] = useState(emptyPeers);
   const [status, setStatus] = useState('Waiting for location…');
   const latest = useRef(position);
+  const updateNow = useRef(null);
   const queue = useRef(Promise.resolve());
-  useEffect(() => { latest.current = position; }, [position]);
-  const ready = Boolean(position);
 
   useEffect(() => {
-    if (!enabled || !ready) return;
+    latest.current = position;
+    updateNow.current?.();
+  }, [position]);
+
+  useEffect(() => {
+    if (!enabled) return;
     let stopped = false;
-    let timer;
-    const run = async () => {
-      const fix = latest.current;
-      const valid = !document.hidden && Date.now() - fix.timestamp < 25000 && fix.coords.accuracy <= 150;
-      const args = valid ? { p_lat: fix.coords.latitude, p_lon: fix.coords.longitude, p_accuracy: fix.coords.accuracy } : offline;
-      queue.current = queue.current.catch(() => {}).then(() => stopped ? null : client.rpc('hellow_nearby_profiles', args));
-      try {
-        const result = await queue.current;
-        if (stopped || !result) return;
-        if (result.error) throw result.error;
-        setPeers(valid ? result.data || emptyPeers : emptyPeers);
-        setStatus(valid ? 'Nearby is on' : 'Waiting for a precise location…');
-      } catch {
-        if (!stopped) {
-          setPeers(emptyPeers);
-          setStatus('Nearby is temporarily unavailable');
-        }
-      } finally {
-        if (!stopped) timer = setTimeout(run, 7000);
-      }
-    };
-    function visibility() {
-      if (!document.hidden) return;
-      setPeers(emptyPeers);
-      queue.current = queue.current.catch(() => {}).then(() => client.rpc('hellow_nearby_profiles', offline)).catch(() => {});
+    let pending = false;
+    let publishedAt = 0;
+    let sentFix = null;
+    let present = false;
+
+    function send(args) {
+      const job = queue.current.catch(() => {}).then(() => client.rpc('hellow_nearby_profiles', args)
+        .abortSignal(AbortSignal.timeout(8000)));
+      queue.current = job.catch(() => {});
+      return job;
     }
+
+    function takeOffline() {
+      setPeers(emptyPeers);
+      if (present) {
+        present = false;
+        void send(offline).catch(() => {});
+      }
+    }
+
+    async function run() {
+      if (stopped || document.hidden) return;
+      const fix = latest.current;
+      if (!fix || Date.now() - fix.timestamp >= 25000 || fix.coords.accuracy > 250) {
+        takeOffline();
+        setStatus(fix?.coords.accuracy > 250
+          ? 'Location is too broad. Enable Precise Location for your browser.'
+          : 'Waiting for location…');
+        return;
+      }
+      if (pending || Date.now() - publishedAt < 1500) return;
+      if (sentFix === fix && Date.now() - publishedAt < 4000) return;
+      const coords = fix.coords;
+      pending = true;
+      present = true;
+      sentFix = fix;
+      publishedAt = Date.now();
+      try {
+        const { data, error } = await send({ p_lat: coords.latitude, p_lon: coords.longitude, p_accuracy: coords.accuracy });
+        if (stopped || document.hidden || !present) return;
+        if (error) throw error;
+        setPeers(data || emptyPeers);
+        setStatus('Nearby is on');
+      } catch {
+        if (!stopped && !document.hidden) setStatus('Nearby is temporarily unavailable. Retrying…');
+      } finally {
+        pending = false;
+      }
+    }
+
+    function visibility() {
+      if (document.hidden) takeOffline();
+      else {
+        publishedAt = 0;
+        void run();
+      }
+    }
+
+    updateNow.current = run;
     void run();
+    const timer = setInterval(run, 4000);
     document.addEventListener('visibilitychange', visibility);
     return () => {
       stopped = true;
-      clearTimeout(timer);
-      setPeers(emptyPeers);
-      setStatus('Waiting for location…');
+      updateNow.current = null;
+      clearInterval(timer);
       document.removeEventListener('visibilitychange', visibility);
-      queue.current = queue.current.catch(() => {}).then(() => client.rpc('hellow_nearby_profiles', offline)).catch(() => {});
+      takeOffline();
+      setStatus('Waiting for location…');
     };
-  }, [client, enabled, ready]);
+  }, [client, enabled]);
+
   return { peers: enabled ? peers : emptyPeers, status };
 }

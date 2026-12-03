@@ -3122,6 +3122,13 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                       ? [location.street, location.town].filter(Boolean).join(', ')
                       : addressFailed ? 'Address unavailable' : 'Finding your address…'}</span>
                   </div>}
+                  {radarDisplayMode === 'map' && mapCenter && (
+                    <div aria-label="Map attribution" className="pointer-events-auto absolute inset-x-0 top-full mx-auto flex w-max items-center justify-center gap-1.5 rounded bg-[#15151e]/95 px-2 py-1 text-[10px] leading-none text-[#a5a6ad]">
+                      <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer" className="underline underline-offset-2">© OpenMapTiles</a>
+                      <span aria-hidden="true">·</span>
+                      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="underline underline-offset-2">© OpenStreetMap contributors</a>
+                    </div>
+                  )}
                 </div>
 
                 {radarDisplayMode === 'cards' ? (
@@ -3598,6 +3605,11 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                           </React.Fragment>
                         );
                       })}
+                      {radarActive && (nearbyStatus.startsWith('Location is too broad') || nearbyStatus.startsWith('Nearby is temporarily unavailable')) && (
+                        <p role="status" className="absolute inset-x-6 top-44 z-40 mx-auto w-fit max-w-[85%] rounded-xl bg-[#181825]/95 px-3 py-2 text-center text-xs text-white">
+                          {nearbyStatus}
+                        </p>
+                      )}
                       {/* Floating Daily Signal Opens & 1x/Day Area Scan Pill above Bottom Menu */}
                       {mapCenter && (
                         <div className="absolute inset-x-4 bottom-[86px] z-30 flex items-center justify-between gap-2 pointer-events-none">
@@ -4511,8 +4523,6 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
             aria-hidden="true"
             className="pointer-events-none absolute inset-x-0 bottom-0 h-44 z-[115] transition-all duration-500"
             style={{
-              maskImage: activeTab === 'radar' && radarDisplayMode === 'map' && mapCenter
-                ? 'linear-gradient(to top, rgba(0,0,0,.32) 0px, rgba(0,0,0,.38) 14px, #000 22px)' : undefined,
               background:
                 appTheme === 'violet-crimson'
                   ? 'linear-gradient(to top, rgba(76, 79, 206, 0.96) 0%, rgba(64, 67, 178, 0.84) 22%, rgba(52, 54, 158, 0.54) 46%, rgba(36, 38, 96, 0.22) 70%, rgba(24, 25, 48, 0.06) 86%, rgba(20, 21, 24, 0) 100%)'
@@ -4652,14 +4662,6 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
               })}
             </div>
           </nav>
-          {activeTab === 'radar' && radarDisplayMode === 'map' && mapCenter && (
-            <div aria-label="Map attribution" className="absolute inset-x-0 bottom-[3px] z-[114] mx-auto flex w-max items-center justify-center gap-1.5 rounded bg-black/75 px-2 py-0.5 text-[10px] font-medium leading-none text-white">
-              <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer" className="underline underline-offset-2">© OpenMapTiles</a>
-              <span aria-hidden="true">·</span>
-              <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="underline underline-offset-2">© OpenStreetMap contributors</a>
-            </div>
-          )}
-
 
           {/* ==================== QUICK CONNECT / ADD PEOPLE TO CONVERSATION SHEET ==================== */}
           {showQuickConnectSheet && (
