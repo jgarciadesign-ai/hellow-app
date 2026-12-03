@@ -1544,6 +1544,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
       style: styleToUse,
       theme: appTheme,
       peerName: connectedPeerName,
+      liveConversation: forceConfetti,
       particles
     });
     setTimeout(() => {
@@ -7012,7 +7013,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
               <div className="absolute top-20 inset-x-0 flex flex-col items-center gap-1.5 z-20 animate-bounce px-4">
                 <span className="px-4 py-1.5 rounded-full theme-cta-btn text-xs font-bold tracking-wide shadow-xl border border-white/35 flex items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5" />
-                  <span>Connection Established! +50 pts</span>
+                  <span>{activeCelebration.liveConversation ? 'Connection established · +5 pts/min' : 'Connection Established! +50 pts'}</span>
                 </span>
                 {activeCelebration.peerName && (
                   <span className="px-3 py-0.5 rounded-full wood-glass-pill text-[10px] font-semibold text-white/95 shadow-md">
