@@ -6,9 +6,9 @@ import { useLivePosition, useLiveAddress, useNearby } from './liveLocation.js';
 import { ConversationSteps, PartyShare, useLiveConversations, usePhoneShake } from './LiveConversation.jsx';
 import { useMapDaylight } from './mapDaylight.js';
 import { generatePointsDrops, REWARD_REACH_FEET, rewardReach } from './mapRewards.js';
-import { placeSidewalkDrops, useSidewalkCandidates } from './sidewalkDrops.js';
+import SocialIcebreakers from './SocialIcebreakers.jsx';
 import MapPhotoPin from './MapPhotoPin.jsx';
-import { project, unproject, screenOffset, nearbyPinOffsets, distanceMeters, mapRadiusPixels, NEARBY_RADIUS_METERS } from './liveMap.js';
+import { project, unproject, screenOffset, updateRewardLocation, nearbyPinOffsets, distanceMeters, mapRadiusPixels, NEARBY_RADIUS_METERS } from './liveMap.js';
 import ContactCard from './ContactCard.jsx';
 import {
   Radar,
@@ -508,219 +508,6 @@ const SIGNAL_REWARD_IMAGES = {
   Services: 'photo-1513694203232-719a280e022f'
 };
 
-const SOCIAL_PLATFORMS = [
-  { id: 'instagram', name: 'Instagram', connected: false, handle: '' },
-  { id: 'twitter', name: 'X / Twitter', connected: false, handle: '' },
-  { id: 'substack', name: 'Substack', connected: false, handle: '' },
-  { id: 'pinterest', name: 'Pinterest', connected: false, handle: '' },
-  { id: 'linkedin', name: 'LinkedIn', connected: false, handle: '' },
-  { id: 'facebook', name: 'Facebook', connected: false, handle: '' },
-  { id: 'threads', name: 'Threads', connected: false, handle: '' },
-  { id: 'tiktok', name: 'TikTok', connected: false, handle: '' },
-  { id: 'youtube', name: 'YouTube', connected: false, handle: '' },
-  { id: 'spotify', name: 'Spotify', connected: false, handle: '' },
-  { id: 'imdb', name: 'IMDb', connected: false, handle: '' },
-  { id: 'letterboxd', name: 'Letterboxd', connected: false, handle: '' },
-  { id: 'reddit', name: 'Reddit', connected: false, handle: '' },
-  { id: 'discord', name: 'Discord', connected: false, handle: '' },
-  { id: 'twitch', name: 'Twitch', connected: false, handle: '' },
-  { id: 'goodreads', name: 'Goodreads', connected: false, handle: '' },
-  { id: 'medium', name: 'Medium', connected: false, handle: '' },
-  { id: 'github', name: 'GitHub', connected: false, handle: '' }
-];
-
-const SOCIAL_ICEBREAKER_POOL = [
-  {
-    source: 'Instagram',
-    title: '35mm Street & Golden Hour Frames',
-    prompt: 'Ask me about: Shooting Portra 400 around downtown Medford and Boston bridges.',
-    media: {
-      type: 'image',
-      url: 'https://images.unsplash.com/photo-1516035069371-29a1b244cc32?auto=format&fit=crop&w=900&q=80',
-      caption: 'Fresh roll back from the lab — golden hour light over the river.',
-      timestamp: 'Synced from Instagram'
-    }
-  },
-  {
-    source: 'X / Twitter',
-    title: 'Ambient Synth & Film Score Notes',
-    prompt: 'Ask me about: Layering analog tape loops with modern spatial sound design.',
-    media: {
-      type: 'image',
-      url: 'https://images.unsplash.com/photo-1598488035139-bdbb2231ce04?auto=format&fit=crop&w=900&q=80',
-      caption: 'Late-night studio patch exploration for an upcoming short.',
-      timestamp: 'Synced from X / Twitter'
-    }
-  },
-  {
-    source: 'Substack',
-    title: 'Notes on Tactile Design & Cinema',
-    prompt: 'Ask me about: Why physical cinema and thoughtful software share the same pacing.',
-    media: {
-      type: 'image',
-      url: 'https://images.unsplash.com/photo-1455390582262-044cdead277a?auto=format&fit=crop&w=900&q=80',
-      caption: 'Drafting this week’s essay on slow technology and real-world spaces.',
-      timestamp: 'Synced from Substack'
-    }
-  },
-  {
-    source: 'Pinterest',
-    title: 'Brutalist & Mid-Century Spaces',
-    prompt: 'Ask me about: Collecting warm wood-and-glass interior references for studio sets.',
-    media: {
-      type: 'image',
-      url: 'https://images.unsplash.com/photo-1513694203232-719a280e022f?auto=format&fit=crop&w=900&q=80',
-      caption: 'Pinned architectural lighting and concrete textures.',
-      timestamp: 'Synced from Pinterest'
-    }
-  },
-  {
-    source: 'Spotify + Letterboxd',
-    title: 'Late-Night Soundtrack & Neo-Noir Picks',
-    prompt: 'Ask me about: My current heavy-rotation film scores and favorite 70s thrillers.',
-    media: {
-      type: 'image',
-      url: 'https://images.unsplash.com/photo-1603048588665-791ca8aea617?auto=format&fit=crop&w=900&q=80',
-      caption: 'Weekend vinyl spin & double-feature watchlist.',
-      timestamp: 'Synced from Spotify & Letterboxd'
-    }
-  }
-];
-
-function PlatformLogo({ id, className = 'w-4 h-4' }) {
-  switch (id) {
-    case 'instagram':
-      return (
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={className}>
-          <rect x="2.5" y="2.5" width="19" height="19" rx="5.5" />
-          <circle cx="12" cy="12" r="4.2" />
-          <circle cx="17.5" cy="6.5" r="1.2" fill="currentColor" stroke="none" />
-        </svg>
-      );
-    case 'twitter':
-      return (
-        <svg viewBox="0 0 24 24" fill="currentColor" className={className}>
-          <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
-        </svg>
-      );
-    case 'substack':
-      return (
-        <svg viewBox="0 0 24 24" fill="currentColor" className={className}>
-          <rect x="4" y="3" width="16" height="2.4" rx="0.5" />
-          <rect x="4" y="7.4" width="16" height="2.4" rx="0.5" />
-          <path d="M4 11.8h16V21l-8-4.5L4 21v-9.2z" />
-        </svg>
-      );
-    case 'linkedin':
-      return (
-        <svg viewBox="0 0 24 24" fill="currentColor" className={className}>
-          <path d="M6.94 5a2 2 0 1 1-4-.002 2 2 0 0 1 4 .002zM7 8.48H3V21h4V8.48zm6.32 0H9.34V21h3.94v-6.57c0-3.66 4.77-4 4.77 0V21H22v-7.93c0-6.17-7.06-5.94-8.72-2.91l.04-1.68z" />
-        </svg>
-      );
-    case 'facebook':
-      return (
-        <svg viewBox="0 0 24 24" fill="currentColor" className={className}>
-          <path d="M14 13.5h2.5l1-4H14v-2c0-1.03 0-2 2-2h1.5V2.14c-.326-.043-1.557-.14-2.857-.14C11.928 2 10 3.657 10 6.7v2.8H7v4h3V22h4v-8.5z" />
-        </svg>
-      );
-    case 'threads':
-      return (
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" className={className}>
-          <path d="M19 12a7 7 0 1 0-2.2 5.1M15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0Zm0 0v1.8a2.2 2.2 0 0 0 4.4 0V12" />
-        </svg>
-      );
-    case 'tiktok':
-      return (
-        <svg viewBox="0 0 24 24" fill="currentColor" className={className}>
-          <path d="M16.6 5.82A4.28 4.28 0 0 1 15.54 3h-3.09v12.4a2.59 2.59 0 0 1-2.59 2.5c-1.42 0-2.6-1.16-2.6-2.6 0-1.72 1.66-3.01 3.37-2.48V9.66c-3.45-.46-6.47 2.22-6.47 5.64 0 3.33 2.76 5.7 5.69 5.7 3.14 0 5.69-2.55 5.69-5.7V9.01a7.35 7.35 0 0 0 4.3 1.38V7.3s-1.88.09-3.24-1.48z" />
-        </svg>
-      );
-    case 'youtube':
-      return (
-        <svg viewBox="0 0 24 24" fill="currentColor" className={className}>
-          <path d="M23 7.5a3 3 0 0 0-2.12-2.12C19 4.88 12 4.88 12 4.88s-7 0-8.88.5A3 3 0 0 0 1 7.5 31.4 31.4 0 0 0 .5 12a31.4 31.4 0 0 0 .5 4.5 3 3 0 0 0 2.12 2.12c1.88.5 8.88.5 8.88.5s7 0 8.88-.5A3 3 0 0 0 23 16.5a31.4 31.4 0 0 0 .5-4.5 31.4 31.4 0 0 0-.5-4.5zM9.75 15.02V8.98L15 12l-5.25 3.02z" />
-        </svg>
-      );
-    case 'spotify':
-      return (
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" className={className}>
-          <circle cx="12" cy="12" r="9.5" strokeWidth="1.8" />
-          <path d="M7.5 9.8c3.2-1 6.8-.7 9.4.8" />
-          <path d="M8.3 13c2.5-.8 5.4-.5 7.5.7" />
-          <path d="M9.1 16c1.9-.5 4-.3 5.6.6" />
-        </svg>
-      );
-    case 'pinterest':
-      return (
-        <svg viewBox="0 0 24 24" fill="currentColor" className={className}>
-          <path d="M12.017 2C6.486 2 2 6.486 2 12.017c0 4.242 2.636 7.868 6.357 9.328-.088-.792-.167-2.008.035-2.873.182-.781 1.174-4.977 1.174-4.977s-.3-.599-.3-1.485c0-1.391.806-2.43 1.81-2.43.853 0 1.265.641 1.265 1.409 0 .858-.546 2.141-.828 3.33-.236.996.499 1.808 1.481 1.808 1.778 0 3.145-1.875 3.145-4.581 0-2.395-1.721-4.07-4.179-4.07-2.847 0-4.518 2.135-4.518 4.342 0 .86.331 1.782.745 2.283a.3.3 0 0 1 .069.288c-.076.316-.245.996-.278 1.135-.044.183-.145.222-.335.134-1.249-.581-2.03-2.407-2.03-3.874 0-3.154 2.292-6.052 6.608-6.052 3.469 0 6.165 2.473 6.165 5.776 0 3.447-2.173 6.22-5.19 6.22-1.013 0-1.966-.527-2.292-1.148l-.623 2.378c-.226.869-.835 1.958-1.244 2.621.937.29 1.931.446 2.962.446 5.531 0 10.017-4.486 10.017-10.017C22.034 6.486 17.548 2 12.017 2z" />
-        </svg>
-      );
-    case 'imdb':
-      return (
-        <svg viewBox="0 0 28 24" fill="currentColor" className="w-5 h-4">
-          <rect x="1" y="4" width="26" height="16" rx="3" fill="none" stroke="currentColor" strokeWidth="1.8" />
-          <text x="14" y="15" fontSize="8.2" fontWeight="900" textAnchor="middle" fontFamily="sans-serif">
-            IMDb
-          </text>
-        </svg>
-      );
-    case 'letterboxd':
-      return (
-        <svg viewBox="0 0 24 24" fill="currentColor" className={className}>
-          <circle cx="6.5" cy="12" r="3.6" fillOpacity="0.95" />
-          <circle cx="12" cy="12" r="3.6" fillOpacity="0.72" />
-          <circle cx="17.5" cy="12" r="3.6" fillOpacity="0.95" />
-        </svg>
-      );
-    case 'reddit':
-      return (
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" className={className}>
-          <circle cx="12" cy="13.5" r="7" />
-          <circle cx="9.5" cy="12.5" r="1" fill="currentColor" />
-          <circle cx="14.5" cy="12.5" r="1" fill="currentColor" />
-          <path d="M9.5 16c1.5 1.1 3.5 1.1 5 0" strokeLinecap="round" />
-          <path d="M12 6.5l1.8-3.5 3.2.8" strokeLinecap="round" strokeLinejoin="round" />
-          <circle cx="18.2" cy="4" r="1.2" fill="currentColor" />
-        </svg>
-      );
-    case 'discord':
-      return (
-        <svg viewBox="0 0 24 24" fill="currentColor" className={className}>
-          <path d="M19.27 5.33C17.94 4.71 16.5 4.26 15 4a.09.09 0 0 0-.07.03c-.18.33-.39.76-.53 1.09a16.09 16.09 0 0 0-4.8 0c-.14-.34-.35-.76-.54-1.09-.01-.02-.04-.03-.07-.03-1.5.26-2.93.71-4.27 1.33-.01 0-.02.01-.03.02-2.72 4.07-3.47 8.03-3.1 11.95 0 .02.01.04.03.05 1.8 1.32 3.53 2.12 5.24 2.65.03.01.06 0 .07-.02.4-.55.76-1.13 1.07-1.74.02-.04 0-.08-.04-.09-.57-.22-1.11-.48-1.64-.78-.04-.02-.04-.08-.01-.11.11-.08.22-.17.33-.25.02-.02.05-.02.07-.01 3.44 1.57 7.15 1.57 10.55 0 .02-.01.05-.01.07.01.11.09.22.17.33.26.04.03.04.09-.01.11-.52.31-1.07.56-1.64.78-.04.01-.05.06-.04.09.32.61.68 1.19 1.07 1.74.03.01.06.02.09.01 1.72-.53 3.45-1.33 5.25-2.65.02-.01.03-.03.03-.05.44-4.53-.73-8.46-3.1-11.95-.01-.01-.02-.02-.04-.02zM8.52 14.91c-1.03 0-1.89-.95-1.89-2.12s.84-2.12 1.89-2.12c1.06 0 1.9.96 1.89 2.12 0 1.17-.84 2.12-1.89 2.12zm6.97 0c-1.03 0-1.89-.95-1.89-2.12s.84-2.12 1.89-2.12c1.06 0 1.9.96 1.89 2.12 0 1.17-.83 2.12-1.89 2.12z" />
-        </svg>
-      );
-    case 'twitch':
-      return (
-        <svg viewBox="0 0 24 24" fill="currentColor" className={className}>
-          <path d="M4.265 3 3 6.236v13.223h4.502V21l2.531.85 2.392-2.391h3.658l4.923-4.924V3H4.265zm15.052 10.691-2.813 2.814h-4.502l-2.391 2.391v-2.391H5.813V4.688h13.504v9.003zm-2.812-5.767v4.923h-1.688V7.924h1.688zm-4.502 0v4.923h-1.688V7.924h1.688z" />
-        </svg>
-      );
-    case 'goodreads':
-      return (
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" className={className}>
-          <circle cx="11.5" cy="10" r="4.8" />
-          <path d="M16.3 5.2v9.3a4.8 4.8 0 0 1-9.1 2.1" />
-        </svg>
-      );
-    case 'medium':
-      return (
-        <svg viewBox="0 0 24 24" fill="currentColor" className={className}>
-          <circle cx="6.5" cy="12" r="4.8" />
-          <ellipse cx="14.5" cy="12" rx="2.4" ry="4.5" />
-          <ellipse cx="19.3" cy="12" rx="1" ry="4.1" />
-        </svg>
-      );
-    case 'github':
-    default:
-      return (
-        <svg viewBox="0 0 24 24" fill="currentColor" className={className}>
-          <path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" />
-        </svg>
-      );
-  }
-}
-
 function parseVideoAttachment(rawUrl) {
   const trimmed = (rawUrl || '').trim();
   if (!trimmed) return null;
@@ -820,7 +607,6 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   const coords = position?.coords;
   const defaultMap = { latitude: 42.36, longitude: -71.06 };
   const daylight = useMapDaylight(coords || defaultMap);
-  const sidewalks = useSidewalkCandidates(radarActive, coords);
   const ownMapPosition = coords ? project(coords.latitude, coords.longitude) : null;
   const mapCenter = ownMapPosition ? pannedCenter || ownMapPosition : null;
   const viewCoords = mapCenter && unproject(mapCenter);
@@ -1092,10 +878,9 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
 
   useEffect(() => {
     if (!coords || !radarActive) return;
-    const positioned = placeSidewalkDrops([...impactSignalDrops, ...mapRewardDrops], sidewalks.candidates, coords);
-    setImpactSignalDrops(positioned.slice(0, impactSignalDrops.length));
-    setMapRewardDrops(positioned.slice(impactSignalDrops.length));
-  }, [coords, radarActive, sidewalks.candidates]);
+    setImpactSignalDrops(drops => drops.map(drop => updateRewardLocation(drop, coords)));
+    setMapRewardDrops(drops => drops.map(drop => updateRewardLocation(drop, coords)));
+  }, [coords, radarActive]);
 
   const handleOpenImpactDrop = (drop) => {
     if (!radarActive || !drop || drop.caught) return;
@@ -1156,25 +941,15 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   };
 
   const handleRefreshImpactSignals = () => {
-    if (!radarActive || !coords) return;
-    if (!sidewalks.candidates.length) {
-      triggerToast(sidewalks.status || 'No mapped sidewalks for signal rewards here.');
-      return;
-    }
+    if (!radarActive) return;
     if (dailyAreaScansLeft <= 0) {
       triggerToast('Daily Area Scan used (1/1 today) — inspect existing beacons or check back tomorrow!');
       return;
     }
-    const nextSeed = mapRewardSeed + 2;
-    const signals = placeSidewalkDrops(generateImpactSignalDrops(nextSeed, userLevel.degree), sidewalks.candidates,
-      coords, mapRewardDrops.flatMap(drop => drop.position ? [drop.position] : []));
-    if (!signals.some(drop => drop.position)) {
-      triggerToast('No qualifying sidewalk spots for new signals here.');
-      return;
-    }
     setDailyAreaScansLeft(0);
+    const nextSeed = mapRewardSeed + 2;
     setMapRewardSeed(nextSeed);
-    setImpactSignalDrops(signals);
+    setImpactSignalDrops(generateImpactSignalDrops(nextSeed, userLevel.degree).map(drop => coords ? updateRewardLocation(drop, coords) : drop));
     setInspectedSignalDropId(null);
     setCaughtImpactReward(null);
     triggerToast('Daily Area Scan complete (0/1 left today) — new signal silhouettes found!');
@@ -1323,16 +1098,9 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   };
 
   const handleSpawnNextCalculatedDrops = () => {
-    if (!coords) return;
     const nextSeed = mapRewardSeed + 1;
-    const drops = placeSidewalkDrops(generatePointsDrops(nextSeed), sidewalks.candidates,
-      coords, impactSignalDrops.flatMap(drop => drop.position ? [drop.position] : []));
-    if (!drops.some(drop => drop.position)) {
-      triggerToast('No qualifying sidewalk spots for new points drops here.');
-      return;
-    }
     setMapRewardSeed(nextSeed);
-    setMapRewardDrops(drops);
+    setMapRewardDrops(generatePointsDrops(nextSeed).map(drop => coords ? updateRewardLocation(drop, coords) : drop));
     triggerToast('Scanned nearby radius. New points drops appeared.');
   };
 
@@ -1596,24 +1364,23 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   const userConnectionsCount = profile.connections_count;
   const [showEditProfileModal, setShowEditProfileModal] = useState(false);
   const [showAccountDetails, setShowAccountDetails] = useState(false);
-  const [showAddIcebreakerModal, setShowAddIcebreakerModal] = useState(false);
+  const returnFromSocial = useRef(new URLSearchParams(window.location.search).has('socialImport')).current;
+  const [showAddIcebreakerModal, setShowAddIcebreakerModal] = useState(returnFromSocial);
+  useEffect(() => {
+    if (returnFromSocial) setActiveTab('persona');
+  }, [returnFromSocial]);
   const [showShareContactModal, setShowShareContactModal] = useState(false);
 
   const profilePhoto = profile.avatar_url;
   const photoCrop = profile.avatar_crop || DEFAULT_AVATAR_CROP;
   const [customImageCrop, setCustomImageCrop] = useState({ zoom: 1.0, x: 50, y: 50 });
 
-  const [platforms, setPlatforms] = useState(SOCIAL_PLATFORMS);
-  const [platformPrompt, setPlatformPrompt] = useState(null);
-  const [platformHandleInput, setPlatformHandleInput] = useState('');
   const [customIcebreakerTitle, setCustomIcebreakerTitle] = useState('');
   const [customMilestone, setCustomMilestone] = useState('');
   const [customMediaType, setCustomMediaType] = useState('none');
   const [customImagePreview, setCustomImagePreview] = useState('');
   const [customVideoUrl, setCustomVideoUrl] = useState('');
-  const [isAiAggregating, setIsAiAggregating] = useState(false);
   const customMediaInputRef = useRef(null);
-  const [socialPoolCursor, setSocialPoolCursor] = useState(0);
   const [isGenerating, setIsGenerating] = useState(false);
   const [myCards, setMyCards] = useState([]);
 
@@ -1930,51 +1697,8 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
       setCustomImagePreview('');
       setCustomImageCrop({ zoom: 1.0, x: 50, y: 50 });
       setCustomVideoUrl('');
-      triggerToast('Custom red-glass Icebreaker card added to your Persona!');
+      triggerToast('Icebreaker added to your profile.');
     }, 300);
-  };
-
-  const handleGenerateAiSocialIcebreaker = () => {
-    const connectedList = platforms.filter((p) => p.connected);
-    if (connectedList.length === 0) {
-      setShowAddIcebreakerModal(false);
-      openEditProfile();
-      triggerToast('Link at least one social platform so AI can build icebreakers for you!');
-      return;
-    }
-
-    setIsAiAggregating(true);
-    setTimeout(() => {
-      const nextCursor = socialPoolCursor + 3;
-      const freshThreeAiCards = [0, 1, 2].map((offset) => {
-        const poolIdx = (socialPoolCursor + offset) % SOCIAL_ICEBREAKER_POOL.length;
-        const candidate = SOCIAL_ICEBREAKER_POOL[poolIdx];
-        const chosenPlatform =
-          connectedList[(socialPoolCursor + offset) % connectedList.length];
-
-        return {
-          id: `ai-social-${Date.now()}-${offset}`,
-          source: `${chosenPlatform.name} • AI Sync`,
-          title: candidate.title,
-          prompt: candidate.prompt,
-          active: true,
-          isCustom: false,
-          media: {
-            ...candidate.media,
-            timestamp: `Aggregated from ${chosenPlatform.name}`
-          }
-        };
-      });
-
-      setSocialPoolCursor(nextCursor);
-      setMyCards((prev) => {
-        const preservedCustomCards = prev.filter((c) => c.isCustom);
-        return [...preservedCustomCards, ...freshThreeAiCards];
-      });
-      setIsAiAggregating(false);
-      setShowAddIcebreakerModal(false);
-      triggerToast('Refreshed your 3 AI-synced icebreakers from your linked feeds!');
-    }, 450);
   };
 
   const handleCustomImageUpload = (e) => {
@@ -1991,83 +1715,10 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
     reader.readAsDataURL(file);
   };
 
-  const handleRemoveIcebreakerCard = (targetCard) => {
-    if (targetCard.isCustom) {
-      setMyCards((prev) => prev.filter((c) => c.id !== targetCard.id));
-      triggerToast('Custom icebreaker card removed.');
-      return;
-    }
-
-    const connectedNames = platforms.filter((p) => p.connected).map((p) => p.name);
-    const candidate = SOCIAL_ICEBREAKER_POOL[socialPoolCursor % SOCIAL_ICEBREAKER_POOL.length];
-    const nextCursor = socialPoolCursor + 1;
-    setSocialPoolCursor(nextCursor);
-
-    const activeSource =
-      connectedNames.length > 0
-        ? connectedNames[nextCursor % connectedNames.length]
-        : candidate.source;
-
-    const refreshedCard = {
-      id: `social-${Date.now()}`,
-      source: activeSource,
-      title: candidate.title,
-      prompt: candidate.prompt,
-      active: true,
-      isCustom: false,
-      media: {
-        ...candidate.media,
-        timestamp: `Synced from ${activeSource}`
-      }
-    };
-
-    setMyCards((prev) =>
-      prev.map((c) => (c.id === targetCard.id ? refreshedCard : c))
-    );
-    triggerToast(`Refreshed with a new ${activeSource} icebreaker!`);
-  };
-
   const toggleCardVisibility = (id) => {
     setMyCards((prev) =>
       prev.map((card) => (card.id === id ? { ...card, active: !card.active } : card))
     );
-  };
-
-  const handlePlatformIconClick = (plat) => {
-    if (plat.connected) {
-      setPlatformPrompt({ mode: 'disconnect', platform: plat });
-    } else {
-      setPlatformHandleInput('');
-
-      setPlatformPrompt({ mode: 'connect', platform: plat });
-    }
-  };
-
-  const handleConfirmConnectPlatform = (e) => {
-    e.preventDefault();
-    if (!platformPrompt?.platform) return;
-    const target = platformPrompt.platform;
-    const handleVal = platformHandleInput.trim();
-    setPlatforms((prev) =>
-      prev.map((p) =>
-        p.id === target.id ? { ...p, connected: true, handle: handleVal } : p
-      )
-    );
-
-    setPlatformPrompt(null);
-    triggerToast(`Added ${handleVal} as a local preview handle for ${target.name}.`);
-  };
-
-  const handleConfirmDisconnectPlatform = () => {
-    if (!platformPrompt?.platform) return;
-    const target = platformPrompt.platform;
-    setPlatforms((prev) =>
-      prev.map((p) =>
-        p.id === target.id ? { ...p, connected: false, handle: '' } : p
-      )
-    );
-    setPlatformPrompt(null);
-    triggerToast(`Disconnected ${target.name} from your Persona.`);
   };
 
   useEffect(() => {
@@ -2651,22 +2302,25 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
         @media (prefers-reduced-motion: no-preference) {
           .map-pin-wiggle { animation: map-pin-wiggle 2.8s ease-in-out infinite; }
         }
-        .nearby-off { position: relative; }
+        .nearby-off {
+          position: relative;
+          box-shadow: 0 0 10px 2px #8b75ff9c, 0 0 21px 4px #6a4bff65;
+        }
         .nearby-off::after {
           content: "";
           pointer-events: none;
           position: absolute;
-          inset: -3px;
+          inset: -1px;
           border-radius: inherit;
-          border: 2px solid #9186ff;
-          box-shadow: 0 0 12px #7969ffad;
+          box-shadow: 0 0 12px 5px #a48bff, 0 0 24px 8px #7454ffb8;
+          opacity: .55;
         }
         @media (prefers-reduced-motion: no-preference) {
-          .nearby-off::after { animation: nearby-off-pulse 1.7s ease-in-out infinite; }
+          .nearby-off::after { animation: nearby-off-pulse 1.55s cubic-bezier(0, 0, .35, 1) infinite; }
         }
         @keyframes nearby-off-pulse {
-          0%, 100% { transform: scale(.94); opacity: .7; }
-          55% { transform: scale(1.18); opacity: .98; }
+          from { transform: scale(.9); opacity: .92; }
+          85%, to { transform: scale(1.55); opacity: 0; }
         }
         @keyframes map-pin-wiggle {
           0%, 20%, 44%, 100% { transform: rotate(0); }
@@ -3517,9 +3171,6 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                           <button type="button" onClick={() => setPannedCamera(null)} className="wood-glass-pill rounded-full px-3 py-1.5 text-xs font-semibold">Back to my location</button>
                         </div>
                       )}
-                      {radarActive && mapCenter && !outsideNearby && nearbyStatus === 'Nearby is on' && !mapRewardDrops.some(drop => drop.position) && (
-                        <p role="status" className="absolute inset-x-6 top-52 z-40 mx-auto w-fit rounded-xl bg-[#181825]/95 px-3 py-2 text-center text-xs text-white">{sidewalks.status || 'No qualifying sidewalks in range'}</p>
-                      )}
                       {radarActive && mapCenter && nearbyStatus !== 'Nearby is on' && (
                         <p role="status" className="absolute inset-x-6 top-44 z-40 mx-auto w-fit max-w-[85%] rounded-xl bg-[#181825]/95 px-3 py-2 text-center text-xs text-white">
                           {nearbyStatus}
@@ -3532,7 +3183,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
               </>
             )}
 
-            {/* ==================== TAB 2: MY PERSONA & AI SYNC ==================== */}
+            {/* ==================== TAB 2: PROFILE ==================== */}
             {activeTab === 'persona' && (
               <div className="space-y-4">
 
@@ -3611,38 +3262,6 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                     </div>
                   </div>
 
-                  {/* Connected Platforms Compact Circular Badges (View-Only on Profile) */}
-                    {(() => {
-                      const connectedList = platforms.filter((p) => p.connected);
-                      if (connectedList.length === 0) return null;
-                      return (
-                        <div className="flex items-center justify-between gap-2 px-1 pt-0.5">
-                          <div className="flex items-center flex-wrap gap-2">
-                            {connectedList.map((plat) => (
-                              <div
-                                key={plat.id}
-                                title={`${plat.name} (${plat.handle})`}
-                                className={`w-8 h-8 rounded-full flex items-center justify-center border border-white/25 shadow-sm ${
-                                  appTheme === 'violet-crimson'
-                                    ? 'bg-[#EF1E5A] text-white'
-                                    : 'wood-glass-pill text-white'
-                                }`}
-                              >
-                                <PlatformLogo id={plat.id} className="w-3.5 h-3.5" />
-                              </div>
-                            ))}
-                          </div>
-                          <button
-                            type="button"
-                            onClick={openEditProfile}
-                            className="text-[10px] font-semibold text-white/65 hover:text-white underline cursor-pointer shrink-0"
-                          >
-                            Manage
-                          </button>
-                        </div>
-                      );
-                    })()}
-
                     <section aria-label="Live conversations" className="apple-glass space-y-3 rounded-[26px] p-4">
                       <div className="flex items-center justify-between gap-2">
                         <h3 className="text-xs font-semibold uppercase tracking-wider text-white/75">{liveRoom ? `Live conversation · ${liveMembers.length + 1} people` : 'Live conversations'}</h3>
@@ -3685,50 +3304,13 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                             setShowAddIcebreakerModal(true);
                           }}
                           className={`flex items-center gap-1 rounded-full theme-cta-btn font-bold ${myCards.length === 0
-                            ? `px-7 py-3 text-sm ${!platforms.some(platform => platform.connected) ? 'first-icebreaker-cta' : ''}`
+                            ? 'px-7 py-3 text-sm first-icebreaker-cta'
                             : 'px-3 py-1 text-[10px]'}`}
                         >
                           <Plus className={myCards.length === 0 ? 'h-4 w-4' : 'h-3 w-3'} />
                           <span>Icebreaker</span>
                         </button>
                       </div>
-
-                      {/* Priority AI Social Aggregation Nudge */}
-                      {(() => {
-                        const linkedPlatforms = platforms.filter((p) => p.connected);
-                        return (
-                          <div className="apple-glass rounded-2xl p-3 flex items-center justify-between gap-2.5 border border-white/15">
-                            <div className="min-w-0">
-                              <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--accent-secondary)] flex items-center gap-1">
-                                <Sparkles className="w-3 h-3 shrink-0" />
-                                <span>
-                                  {linkedPlatforms.length > 0
-                                    ? `AI Sync Ready (${linkedPlatforms.length} Linked)`
-                                    : 'Prioritize AI Auto-Icebreakers'}
-                                </span>
-                              </div>
-                              <p className="text-[11px] text-white/75 leading-snug mt-0.5">
-                                {linkedPlatforms.length > 0
-                                  ? 'Let AI pull fresh conversation starters from your linked feeds, or write your own.'
-                                  : 'Connect Instagram, Substack, Spotify & more so AI crafts icebreakers automatically.'}
-                              </p>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (linkedPlatforms.length > 0) {
-                                  handleGenerateAiSocialIcebreaker();
-                                } else {
-                                  openEditProfile();
-                                }
-                              }}
-                              className="px-3 py-1.5 rounded-full wood-glass-pill-inner hover:bg-[#EF1E5A] text-[10px] font-bold text-white shrink-0 cursor-pointer transition-colors"
-                            >
-                              {linkedPlatforms.length > 0 ? 'AI Sync' : 'Link Socials'}
-                            </button>
-                          </div>
-                        );
-                      })()}
 
                       {featuredIcebreaker && <div className="apple-glass space-y-1 rounded-2xl p-3 text-xs">
                         <div className="flex justify-between gap-2"><strong>Top icebreaker shared nearby</strong>
@@ -3764,10 +3346,10 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                                 type="button"
                                 onClick={() => {
                                   if (featuredIcebreaker?.title === card.title && featuredIcebreaker?.prompt === card.prompt) void setNearbyIcebreaker(null);
-                                  handleRemoveIcebreakerCard(card);
+                                  setMyCards(prev => prev.filter(item => item.id !== card.id));
                                 }}
                                 className="p-1 rounded-full wood-glass-pill-inner hover:bg-[#EF1E5A] text-white cursor-pointer"
-                                title={card.isCustom ? 'Delete card' : 'Refresh from feed'}
+                                title="Delete card"
                               >
                                 <X className="w-3 h-3" />
                               </button>
@@ -5252,52 +4834,6 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                     <button type="button" onClick={onManageAccount} className="wood-glass-pill rounded-xl px-3 py-2 text-xs font-semibold">Manage account</button>
                     <button type="button" disabled={signingOut} onClick={onSignOut} className="hellow-app-signout rounded-xl wood-glass-pill px-3 py-2 text-xs font-semibold disabled:opacity-60">Sign out</button>
                   </div>
-                  {/* Connected Platforms for AI Icebreaker Aggregation */}
-                  <div className="p-3.5 rounded-2xl wood-glass-pill space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--accent-secondary)]">
-                          Connected Platforms
-                        </span>
-                        <p className="text-[10px] text-white/70">
-                          Tap an icon to try a sample handle.
-                        </p>
-                      </div>
-                      <span className="px-2 py-0.5 rounded-full wood-glass-pill-inner text-[10px] font-bold text-white">
-                        {platforms.filter((p) => p.connected).length} Linked
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-6 gap-2 pt-0.5">
-                      {platforms.map((plat) => (
-                        <button
-                          key={`edit-plat-${plat.id}`}
-                          type="button"
-                          onClick={() => handlePlatformIconClick(plat)}
-                          title={
-                            plat.connected
-                              ? `${plat.name} (${plat.handle}) — Connected`
-                              : `Connect ${plat.name}`
-                          }
-                          className={`aspect-square rounded-2xl flex items-center justify-center transition-all cursor-pointer relative ${
-                            plat.connected
-                              ? appTheme === 'violet-crimson'
-                                ? 'bg-[#EF1E5A] text-white shadow-md ring-1 ring-white/40'
-                                : 'bg-[var(--accent-primary)] text-[var(--accent-cta-text)] shadow-md ring-1 ring-white/40'
-                              : 'wood-glass-pill-inner text-white/60 hover:text-white hover:bg-white/15'
-                          }`}
-                        >
-                          <PlatformLogo id={plat.id} className="w-4 h-4" />
-                          {plat.connected && (
-                            <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-white text-[#141518] flex items-center justify-center shadow-xs">
-                              <Check className="w-2.5 h-2.5 stroke-[3]" />
-                            </span>
-                          )}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
                   {/* Color Theme Selector */}
                   <div className="space-y-2">
                     <span className="block text-[10px] font-semibold uppercase tracking-wider text-white/75">
@@ -5409,10 +4945,8 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
             </div>
           )}
 
-          {/* ==================== ADD NEW ICEBREAKER PROMPT MODAL (AI PRIORITY + CUSTOM TITLE & DESCRIPTION) ==================== */}
-          {showAddIcebreakerModal && (() => {
-            const linkedPlatforms = platforms.filter((p) => p.connected);
-            return (
+          {/* ==================== ADD NEW ICEBREAKER PROMPT MODAL ==================== */}
+          {showAddIcebreakerModal && (
               <div
                 onClick={() => setShowAddIcebreakerModal(false)}
                 className="absolute inset-0 z-[72] bg-black/85 backdrop-blur-md flex items-center justify-center p-5 pt-14 pb-24"
@@ -5448,56 +4982,12 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                   </div>
 
                   <div className="flex-1 overflow-y-auto no-scrollbar px-5 py-4 space-y-4">
-                    {/* Option 1 (Recommended): Aggregate from Linked Social Media Platforms */}
-                    <div className="p-3.5 rounded-2xl wood-glass-pill space-y-2.5 border border-[var(--accent-secondary)]/30">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="px-2.5 py-0.5 rounded-full theme-crimson-pill text-[9px] font-bold uppercase tracking-wider flex items-center gap-1">
-                          <Sparkles className="w-2.5 h-2.5" />
-                          <span>Recommended • AI Auto-Sync</span>
-                        </span>
-                        <span className="text-[10px] font-semibold text-white/70">
-                          {linkedPlatforms.length} Linked
-                        </span>
-                      </div>
-
-                      <p className="text-[11px] text-white/85 leading-relaxed">
-                        {linkedPlatforms.length > 0
-                          ? `AI can aggregate your latest posts from ${linkedPlatforms
-                              .map((p) => p.name)
-                              .join(', ')} into effortless icebreakers.`
-                          : 'Connect your social media platforms so HELLOW AI can automatically aggregate your interests into real-world icebreakers.'}
-                      </p>
-
-                      {linkedPlatforms.length > 0 ? (
-                        <button
-                          type="button"
-                          disabled={isAiAggregating}
-                          onClick={handleGenerateAiSocialIcebreaker}
-                          className="w-full py-2.5 rounded-full theme-cta-btn text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
-                        >
-                          <Sparkles className="w-3.5 h-3.5" />
-                          <span>
-                            {isAiAggregating
-                              ? 'Aggregating Social Feeds...'
-                              : 'Generate AI Icebreaker from Socials'}
-                          </span>
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setShowAddIcebreakerModal(false);
-                            openEditProfile();
-                          }}
-                          className="w-full py-2.5 rounded-full theme-cta-btn text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>Connect Social Platforms First</span>
-                        </button>
-                      )}
-                    </div>
-
-                    {/* Option 2: Manual Custom Icebreaker (Title + Description) */}
+                    <SocialIcebreakers client={client} returnFromImport={returnFromSocial}
+                      onDraft={({ title, prompt }) => {
+                        setCustomIcebreakerTitle(title);
+                        setCustomMilestone(prompt);
+                        document.getElementById('icebreaker-title')?.focus();
+                      }} />
                     <form
                       id="custom-icebreaker-form"
                       onSubmit={(e) => {
@@ -5512,7 +5002,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                     >
                       <div className="flex items-center justify-between">
                         <span className="text-[10px] font-bold uppercase tracking-wider text-white/75">
-                          Or Write Custom Icebreaker
+                          Write or edit an icebreaker
                         </span>
                         <span className="text-[10px] text-white/55">
                           No socials required
@@ -5520,10 +5010,11 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                       </div>
 
                       <div>
-                        <label className="block text-[10px] font-semibold uppercase tracking-wider text-white/75 mb-1">
+                        <label htmlFor="icebreaker-title" className="block text-[10px] font-semibold uppercase tracking-wider text-white/75 mb-1">
                           Icebreaker Title
                         </label>
                         <input
+                          id="icebreaker-title"
                           type="text"
                           required
                           value={customIcebreakerTitle}
@@ -5613,109 +5104,6 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                   </div>
                 </div>
               </div>
-            );
-          })()}
-
-          {/* ==================== CONNECT / DISCONNECT PLATFORM GLASS MODAL ==================== */}
-          {platformPrompt && platformPrompt.platform && (
-            <div
-              onClick={() => setPlatformPrompt(null)}
-              className="absolute inset-0 z-[65] bg-black/82 backdrop-blur-md flex items-center justify-center p-5 pb-24"
-            >
-              <div
-                onClick={(e) => e.stopPropagation()}
-                className="w-full apple-glass-strong rounded-[30px] p-5 space-y-4 shadow-2xl text-white border border-white/25"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-10 h-10 rounded-2xl theme-crimson-pill flex items-center justify-center text-white shrink-0">
-                      <PlatformLogo id={platformPrompt.platform.id} className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--accent-secondary)]">
-                        {platformPrompt.mode === 'connect'
-                          ? 'Aggregate Feed for AI Icebreakers'
-                          : 'Platform Connected'}
-                      </span>
-                      <h4 className="font-editorial text-xl text-white leading-tight">
-                        {platformPrompt.platform.name}
-                      </h4>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setPlatformPrompt(null)}
-                    className="p-1.5 rounded-full wood-glass-pill hover:bg-[#EF1E5A] cursor-pointer"
-                  >
-                    <X className="w-4 h-4 text-white" />
-                  </button>
-                </div>
-
-                {platformPrompt.mode === 'connect' ? (
-                  <form onSubmit={handleConfirmConnectPlatform} className="space-y-3">
-                    <p className="text-xs text-white/75 leading-relaxed">
-                      Enter a sample <strong className="text-white">{platformPrompt.platform.name}</strong> handle to try this screen.
-                    </p>
-
-                    <div className="space-y-2">
-                      <input
-                        type="text"
-                        required
-                        value={platformHandleInput}
-                        onChange={(e) => setPlatformHandleInput(e.target.value)}
-                        placeholder={`${platformPrompt.platform.name} @handle`}
-                        style={{ backgroundColor: 'transparent' }}
-                        className="w-full px-3.5 py-2.5 rounded-2xl wood-glass-pill text-xs font-semibold text-white placeholder:text-white/45 focus:outline-none focus:ring-1 focus:ring-white/45"
-                      />
-                    </div>
-
-                    <div className="flex items-center gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => setPlatformPrompt(null)}
-                        className="flex-1 py-2.5 rounded-full wood-glass-pill hover:bg-white/15 text-xs font-semibold text-white cursor-pointer"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="submit"
-                        className="flex-1 py-2.5 rounded-full theme-cta-btn text-xs font-bold cursor-pointer"
-                      >
-                        Add preview handle
-                      </button>
-                    </div>
-                  </form>
-                ) : (
-                  <div className="space-y-3">
-                    <p className="text-xs text-white/80 leading-relaxed">
-                      Connected as{' '}
-                      <strong className="text-white">
-                        {platformPrompt.platform.handle || `@${username.toLowerCase()}`}
-                      </strong>
-                      . HELLOW is actively aggregating this feed for your icebreakers.
-                    </p>
-
-                    <div className="flex items-center gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => setPlatformPrompt(null)}
-                        className="flex-1 py-2.5 rounded-full wood-glass-pill hover:bg-white/15 text-xs font-semibold text-white cursor-pointer"
-                      >
-                        Keep Connected
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleConfirmDisconnectPlatform}
-                        className="flex-1 py-2.5 rounded-full theme-crimson-pill text-xs font-bold cursor-pointer"
-                      >
-                        Disconnect
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
           )}
 
           {/* ==================== GROUP VS. NEW CONVERSATION PROMPT MODAL ==================== */}
@@ -5864,7 +5252,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                     </div>
 
                     <div className="flex items-center gap-2 pt-1">
-                      {mapRewardDrops.every(drop => drop.claimed || !drop.position) && <button
+                      {mapRewardDrops.every(drop => drop.claimed) && <button
                         type="button"
                         onClick={() => {
                           setActiveGiftDrop(null);
@@ -7010,7 +6398,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
             </div>
 
             <p className="text-xs text-white/75 leading-relaxed">
-              While the Desktop Web Companion lets you curate your AI Icebreakers and browse
+              While the Desktop Web Companion lets you curate your icebreakers and browse
               local rewards, the <strong className="text-white">HELLOW iOS App</strong> unlocks background Bluetooth
               (BLE) 10–30 ft pings on trains, cafes, and festivals.
             </p>

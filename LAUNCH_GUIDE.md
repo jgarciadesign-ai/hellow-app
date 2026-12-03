@@ -39,3 +39,8 @@ git push -u origin main
    VITE_SUPABASE_ANON_KEY=YOUR_SUPABASE_ANON_KEY
    ```
 3. Import your `hellow-app` GitHub repository into [vercel.com](https://vercel.com) to get an instant live HTTPS URL (required for real mobile GPS `watchPosition` and Web NFC testing on iPhone/Android).
+## LinkedIn import for icebreakers
+
+Before enabling import on the development preview, obtain LinkedIn approval for this use case and the `r_liteprofile` and `r_member_social` permissions. Add `https://development.hellow-app.pages.dev/api/linkedin/callback` to the approved redirect URLs in the LinkedIn app. On Cloudflare Pages, use server-side preview bindings for `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET`, `LINKEDIN_FLOW_SECRET` (a random secret of at least 32 characters), and `LINKEDIN_API_VERSION` (an active `YYYYMM` version). The function also needs the existing Supabase URL and publishable key as runtime bindings. Keep secrets in the hosting dashboard.
+
+The import is a one-time action each time the member chooses it. It checks recent posts authored by that member and uses published public text to suggest icebreakers. Members can edit suggestions before saving or explicitly feature one for Nearby. The flow does not retain LinkedIn access tokens.
