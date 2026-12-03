@@ -598,3 +598,81 @@ body, .font-sans {
 @media (prefers-reduced-motion: reduce) {
   .first-icebreaker-cta { animation: none; }
 }
+
+.hellow-app-signout {
+  display: none;
+}
+
+html[data-hellow-standalone] {
+  background: #141518;
+  color-scheme: dark;
+}
+
+[data-hellow-standalone] .hellow-shell {
+  --hellow-safe-top: env(safe-area-inset-top, 0px);
+  --hellow-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --hellow-safe-left: env(safe-area-inset-left, 0px);
+  --hellow-safe-right: env(safe-area-inset-right, 0px);
+
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  overflow: clip;
+}
+
+[data-hellow-standalone] .hellow-preview-bar {
+  display: none;
+}
+
+[data-hellow-standalone] .hellow-stage {
+  min-height: 0;
+  padding: 0;
+}
+
+[data-hellow-standalone] .hellow-frame {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  padding-top: var(--hellow-safe-top);
+  padding-inline: var(--hellow-safe-left) var(--hellow-safe-right);
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  transition: none;
+}
+
+[data-hellow-standalone] .hellow-header-fade {
+  height: calc(125px + var(--hellow-safe-top));
+  background: linear-gradient(to bottom, #141518 var(--hellow-safe-top), rgb(20 21 24 / 80%) calc(var(--hellow-safe-top) + 56px), transparent);
+}
+
+[data-hellow-standalone] .hellow-footer-fade {
+  height: calc(176px + var(--hellow-safe-bottom));
+}
+
+[data-hellow-standalone] :is(.hellow-menu, .hellow-reward-controls) {
+  left: calc(20px + var(--hellow-safe-left));
+  right: calc(20px + var(--hellow-safe-right));
+}
+
+[data-hellow-standalone] .hellow-menu {
+  bottom: calc(16px + var(--hellow-safe-bottom));
+}
+
+[data-hellow-standalone] .hellow-reward-controls {
+  bottom: calc(86px + var(--hellow-safe-bottom));
+}
+
+[data-hellow-standalone] .hellow-toast {
+  top: calc(64px + var(--hellow-safe-top));
+}
+
+[data-hellow-standalone] .hellow-tab-scroll {
+  padding-bottom: calc(144px + var(--hellow-safe-bottom));
+}
+
+[data-hellow-standalone] .hellow-app-signout {
+  display: block;
+  grid-column: 1 / -1;
+}

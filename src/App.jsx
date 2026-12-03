@@ -2605,7 +2605,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
       `}</style>
 
       {/* Top Desktop Companion / iOS App Bridge Bar */}
-      <header className="shrink-0 w-full px-4 sm:px-8 py-3 flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-[var(--surface-top)]/92 backdrop-blur-xl sticky top-0 z-40">
+      <header className="hellow-preview-bar shrink-0 w-full px-4 sm:px-8 py-3 flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-[var(--surface-top)]/92 backdrop-blur-xl sticky top-0 z-40">
         <div className="flex items-center gap-2.5">
           <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-[var(--accent-secondary)] to-[var(--accent-primary)] flex items-center justify-center text-[var(--accent-cta-text)] font-bold text-sm shadow-sm">
             H
@@ -2691,7 +2691,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
 
         {/* Responsive Device Frame Container */}
         <div
-          className={`relative z-10 w-full transition-all duration-500 flex flex-col overflow-hidden hellow-phone-gradient border border-white/15 shadow-[0_32px_80px_-15px_rgba(2,4,8,0.94)] ${
+          className={`relative z-10 w-full transition-all duration-500 flex flex-col overflow-hidden hellow-frame hellow-phone-gradient border border-white/15 shadow-[0_32px_80px_-15px_rgba(2,4,8,0.94)] ${
             previewMode === 'mobile'
               ? 'max-w-[412px] h-[810px] rounded-[46px]'
               : 'max-w-[540px] h-[830px] rounded-[36px]'
@@ -2699,7 +2699,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
         >
           {/* Floating Live Feedback Toast */}
           {toastMessage && (
-            <div role="status" className="pointer-events-none absolute top-16 left-4 right-4 z-[110] motion-safe:animate-bounce">
+            <div role="status" className="hellow-toast pointer-events-none absolute top-16 left-4 right-4 z-[110] motion-safe:animate-bounce">
               <div className="wood-glass-pill px-3.5 py-2 rounded-full text-xs text-white flex items-center gap-2.5 shadow-xl">
                 <span
                   className={`px-2.5 py-0.5 rounded-full text-[10px] font-semibold flex items-center gap-1 shrink-0 ${
@@ -2867,7 +2867,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
             </div>
           </div>
 
-          <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 z-[25] h-[125px] bg-gradient-to-b from-[#141518] via-[#141518]/80 to-[#141518]/0" />
+          <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 z-[25] hellow-header-fade h-[125px] bg-gradient-to-b from-[#141518] via-[#141518]/80 to-[#141518]/0" />
 
           {/* Scrollable Content Area */}
           <div
@@ -2882,7 +2882,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                   }
                 : undefined
             }
-            className={`flex-1 ${
+            className={`flex-1 ${activeTab !== "radar" ? "hellow-tab-scroll" : ""} ${
               activeTab === 'radar'
                 ? `overflow-hidden px-5 -mt-[72px] pt-0 pb-0 flex flex-col ${radarDisplayMode === 'cards' ? 'hellow-radar-cards' : ''}`
                 : activeTab === 'persona'
@@ -4280,7 +4280,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
           {/* Bottom Horizon Purple Fade Overlay (Gradual Multi-Stop Dissolve Behind Menu) */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-44 z-[115] transition-all duration-500"
+            className="pointer-events-none absolute inset-x-0 bottom-0 hellow-footer-fade h-44 z-[115] transition-all duration-500"
             style={{
               background:
                 appTheme === 'violet-crimson'
@@ -4293,7 +4293,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
 
           {/* Floating Daily Signal Opens & 1x/Day Area Scan Pill above Bottom Menu */}
           {activeTab === 'radar' && radarDisplayMode === 'map' && mapCenter && (
-            <div className="absolute inset-x-4 bottom-[86px] z-[117] flex items-center justify-between gap-2 pointer-events-none">
+            <div className="absolute inset-x-4 bottom-[86px] hellow-reward-controls z-[117] flex items-center justify-between gap-2 pointer-events-none">
               <button
                 type="button"
                 onClick={(e) => {
@@ -4340,7 +4340,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
           )}
 
           {/* ==================== FLOATING BOTTOM NAVIGATION BAR (ICON-ONLY + CENTER LIQUID GLASS PLUS) ==================== */}
-          <nav className="absolute bottom-4 inset-x-5 z-[120] pointer-events-auto">
+          <nav className="hellow-menu absolute bottom-4 inset-x-5 z-[120] pointer-events-auto">
             {/* Hidden Optical SVG Filter: Frost 0, Refraction 100, Depth 20, Dispersion 100, Light -60° */}
             <svg width="0" height="0" className="absolute pointer-events-none" aria-hidden="true">
               <defs>
@@ -5140,6 +5140,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                   <div className="grid grid-cols-2 gap-2">
                     <button type="button" onClick={() => setShowAccountDetails(true)} className="wood-glass-pill rounded-xl px-3 py-2 text-xs font-semibold">Edit account details</button>
                     <button type="button" onClick={onManageAccount} className="wood-glass-pill rounded-xl px-3 py-2 text-xs font-semibold">Manage account</button>
+                    <button type="button" disabled={signingOut} onClick={onSignOut} className="hellow-app-signout rounded-xl wood-glass-pill px-3 py-2 text-xs font-semibold disabled:opacity-60">Sign out</button>
                   </div>
                   {/* Connected Platforms for AI Icebreaker Aggregation */}
                   <div className="p-3.5 rounded-2xl wood-glass-pill space-y-2.5">

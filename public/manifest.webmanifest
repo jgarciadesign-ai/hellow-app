@@ -1,0 +1,10 @@
+{
+  "id": "/",
+  "name": "HELLOW",
+  "short_name": "HELLOW",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#141518",
+  "theme_color": "#141518"
+}
