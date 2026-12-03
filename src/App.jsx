@@ -1450,7 +1450,6 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
     setShowAddIcebreakerModal(false);
     setShowAddConversationModal(false);
     setShowQuickConnectSheet(false);
-    setPlatformPrompt(null);
     setPendingConnectPeer(null);
     setShowShareScreenPickerModal(false);
     setActiveSharedScreen((prev) => (prev ? { ...prev, minimized: true } : null));
