@@ -4833,6 +4833,8 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                     <button type="button" onClick={onManageAccount} className="wood-glass-pill rounded-xl px-3 py-2 text-xs font-semibold">Manage account</button>
                     <button type="button" disabled={signingOut} onClick={onSignOut} className="hellow-app-signout rounded-xl wood-glass-pill px-3 py-2 text-xs font-semibold disabled:opacity-60">Sign out</button>
                   </div>
+                  <SocialIcebreakers client={client} showPlatforms />
+
                   {/* Color Theme Selector */}
                   <div className="space-y-2">
                     <span className="block text-[10px] font-semibold uppercase tracking-wider text-white/75">

@@ -31,7 +31,9 @@ async function linkedInRequest(client, action) {
   return result;
 }
 
-export default function SocialIcebreakers({ client, returnFromImport, onDraft }) {
+const platforms = ['LinkedIn', 'Instagram', 'Facebook', 'TikTok', 'X (Twitter)'];
+
+export default function SocialIcebreakers({ client, returnFromImport = false, onDraft, showPlatforms = false }) {
   const [available, setAvailable] = useState(false);
   const [busy, setBusy] = useState(returnFromImport);
   const [text, setText] = useState('');
@@ -40,13 +42,14 @@ export default function SocialIcebreakers({ client, returnFromImport, onDraft })
   const importRequest = useRef(null);
 
   useEffect(() => {
+    if (!showPlatforms) return;
     const controller = new AbortController();
     fetch('/api/linkedin/status', { signal: controller.signal })
       .then(response => response.ok ? response.json() : {})
       .then(result => setAvailable(result.configured === true))
       .catch(() => {});
     return () => controller.abort();
-  }, []);
+  }, [showPlatforms]);
 
   useEffect(() => {
     if (!returnFromImport || !new URLSearchParams(window.location.search).has('socialImport')) return;
@@ -81,12 +84,32 @@ export default function SocialIcebreakers({ client, returnFromImport, onDraft })
     }
   }
 
+  if (showPlatforms) {
+    return (
+      <section aria-labelledby="connect-platforms-heading" className="wood-glass-pill space-y-2 rounded-2xl p-3.5">
+        <h4 id="connect-platforms-heading" className="text-sm font-semibold">Connect Platforms</h4>
+        <ul className="space-y-1">
+          {platforms.map(platform => (
+            <li key={platform} className="flex min-h-9 items-center justify-between gap-2 px-1 text-xs">
+              <span className="font-medium">{platform}</span>
+              {platform === 'LinkedIn' && available ? (
+                <button type="button" disabled={busy} onClick={startImport}
+                  className="theme-cta-btn rounded-full px-3 py-1.5 font-semibold disabled:opacity-60">
+                  {busy ? 'Opening LinkedIn…' : 'Import public posts'}
+                </button>
+              ) : <span className="text-white/65">Import unavailable</span>}
+            </li>
+          ))}
+        </ul>
+        {message && <p role="status" className="text-xs text-white/85">{message}</p>}
+      </section>
+    );
+  }
+
   return (
     <section aria-label="Icebreakers from your posts" className="wood-glass-pill space-y-3 rounded-2xl p-3.5">
       <h4 className="flex items-center gap-1.5 text-sm font-semibold"><Sparkles aria-hidden="true" className="size-4 text-[var(--accent-secondary)]" /> Icebreakers from your posts</h4>
-      {available && <button type="button" disabled={busy} onClick={startImport}
-        className="theme-cta-btn w-full rounded-full py-2 text-xs font-bold disabled:opacity-60">Import public LinkedIn posts</button>}
-      {busy && <p role="status" className="text-xs">Opening LinkedIn import…</p>}
+      {busy && <p role="status" className="text-xs">Importing your public posts…</p>}
       <label className="block space-y-1.5 text-xs text-white/85">
         <span>Paste text from your public bio or posts. Use a blank line between posts.</span>
         <textarea rows={3} maxLength={6000} value={text} onChange={event => setText(event.target.value)}
