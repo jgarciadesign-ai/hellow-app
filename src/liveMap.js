@@ -11,6 +11,20 @@ export function project(latitude, longitude) {
   };
 }
 
+export const NEARBY_RADIUS_METERS = 250;
+
+export function unproject({ x, y }) {
+  return {
+    longitude: ((x / WORLD * 360) % 360 + 360) % 360 - 180,
+    latitude: Math.atan(Math.sinh(Math.PI * (1 - 2 * y / WORLD))) / radians
+  };
+}
+
+export function mapRadiusPixels(meters, latitude) {
+  const circumference = 2 * Math.PI * 6378137;
+  return meters * WORLD / (circumference * Math.max(0.086, Math.cos(latitude * radians)));
+}
+
 export function screenOffset(center, target) {
   return {
     x: ((target.x - center.x + WORLD * 1.5) % WORLD) - WORLD / 2,
@@ -48,17 +62,18 @@ export function updateRewardLocation(drop, coords) {
 }
 
 // Place approximate coordinates inside the visible map and keep overlapping portraits tappable.
-export function nearbyPinOffsets(peers, center, { width, height }) {
+export function nearbyPinOffsets(peers, center, { width, height }, selfOffset = { x: 0, y: 0 }, panning = false) {
   const maxX = Math.max(0, width / 2 - 32);
   const minY = Math.min(0, 240 - height / 2);
   const maxY = Math.max(0, height / 2 - 140);
-  const points = [{ x: 0, y: 0 }];
+  const points = [selfOffset];
   return peers.flatMap(peer => {
     const offset = screenOffset(center, project(peer.latitude, peer.longitude));
     const bound = ({ x, y }) => ({
       x: Math.min(maxX, Math.max(-maxX, x)),
       y: Math.min(maxY, Math.max(minY, y))
     });
+    if (panning && (Math.abs(offset.x) > maxX + 32 || Math.abs(offset.y) > height / 2 + 32)) return [];
     const target = bound(offset);
     let point = target;
     const fits = candidate => points.every(other => Math.abs(candidate.x - other.x) >= 49 || Math.abs(candidate.y - other.y) >= 64);

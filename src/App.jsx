@@ -7,7 +7,7 @@ import { ConversationSteps, PartyShare, useLiveConversations, usePhoneShake } fr
 import { useMapDaylight } from './mapDaylight.js';
 import { generatePointsDrops, REWARD_REACH_FEET, rewardReach } from './mapRewards.js';
 import MapPhotoPin from './MapPhotoPin.jsx';
-import { project, screenOffset, updateRewardLocation, nearbyPinOffsets } from './liveMap.js';
+import { project, unproject, screenOffset, updateRewardLocation, nearbyPinOffsets, distanceMeters, mapRadiusPixels, NEARBY_RADIUS_METERS } from './liveMap.js';
 import ContactCard from './ContactCard.jsx';
 import {
   Radar,
@@ -170,11 +170,11 @@ function generateImpactSignalDrops(seedOffset = 0, level = 1) {
   // Spawn 3 tiered-distance Partner Signal Beacons:
   // 0: Open Point (4 ft away — within the 5 ft open threshold)
   // 1: Mid-Range (~40m / 130 ft away - reveals Category + Rarity glow)
-  // 2: Far Range (~185m / 610 ft away - reveals Category silhouette only; Inspect unlocks deeper hints)
+  // 2: Near the outside edge of the search area.
   const presets = [
     { distanceFt: 4, distanceMeters: 1, walkMins: 0, radiusPct: 3.1, baseAngle: 35 },
     { distanceFt: 130, distanceMeters: 40, walkMins: 1, radiusPct: 14.5, baseAngle: 215 },
-    { distanceFt: 610, distanceMeters: 185, walkMins: 3, radiusPct: 30.5, baseAngle: 315 }
+    { distanceFt: 780, distanceMeters: 238, walkMins: 3, radiusPct: 30.5, baseAngle: 315 }
   ];
 
   const odds = getRewardOdds(level);
@@ -801,6 +801,8 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   const [mapLocationEnabled, setMapLocationEnabled] = useState(false);
   const [mapSize, setMapSize] = useState({ width: 0, height: 0 });
   const mapSurface = useRef(null);
+  const mapDrag = useRef(null);
+  const [pannedCenter, setPannedCenter] = useState(null);
   const position = useLivePosition(mapLocationEnabled || radarActive, message => triggerToast(message));
   const { address: location, failed: addressFailed } = useLiveAddress(radarActive, position);
   const { peers: nearby, status: nearbyStatus } = useNearby(client, radarActive, position);
@@ -813,7 +815,37 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   })), [nearby]);
   const coords = position?.coords;
   const daylight = useMapDaylight(coords);
-  const mapCenter = coords ? project(coords.latitude, coords.longitude) : null;
+  const ownMapPosition = coords ? project(coords.latitude, coords.longitude) : null;
+  const mapCenter = ownMapPosition ? pannedCenter || ownMapPosition : null;
+  const viewCoords = mapCenter && unproject(mapCenter);
+  const ownMapOffset = mapCenter && screenOffset(mapCenter, ownMapPosition);
+  const rangeRadius = coords && mapRadiusPixels(NEARBY_RADIUS_METERS, coords.latitude);
+  const viewDistance = pannedCenter && coords ? distanceMeters(coords, viewCoords) : 0;
+  const outsideNearby = viewDistance >= NEARBY_RADIUS_METERS;
+
+  function startMapDrag(event) {
+    if (!mapCenter || !event.isPrimary || event.button !== 0 || event.target.closest('button, a')) return;
+    mapDrag.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, center: mapCenter, active: false };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function moveMapDrag(event) {
+    const drag = mapDrag.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const dx = drag.x - event.clientX;
+    const dy = drag.y - event.clientY;
+    if (!drag.active && Math.hypot(dx, dy) < 6) return;
+    drag.active = true;
+    const next = { x: drag.center.x + dx, y: drag.center.y + dy };
+    const offset = screenOffset(ownMapPosition, next);
+    const limit = rangeRadius + Math.hypot(mapSize.width, mapSize.height);
+    const scale = Math.min(1, limit / Math.max(1, Math.hypot(offset.x, offset.y)));
+    setPannedCenter({ x: ownMapPosition.x + offset.x * scale, y: ownMapPosition.y + offset.y * scale });
+  }
+
+  function stopMapDrag(event) {
+    if (mapDrag.current?.pointerId === event.pointerId) mapDrag.current = null;
+  }
 
   const [partyRoomId, setPartyRoomId] = useState(null);
   const [nearbySearch, setNearbySearch] = useState('');
@@ -940,7 +972,12 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
 
   function toggleNearby() {
     const enabled = !radarActive;
-    if (!enabled) setMapLocationEnabled(true);
+    if (!enabled) {
+      setMapLocationEnabled(true);
+      setActiveGiftDrop(null);
+      setInspectedSignalDropId(null);
+      setCaughtImpactReward(null);
+    }
     sessionStorage.setItem(nearbyPreference, enabled ? 'on' : 'off');
     setRadarActive(enabled);
     if (!enabled) triggerToast('Nearby is off.');
@@ -1009,7 +1046,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
     impactSignalDrops.find((d) => d.id === inspectedSignalDropId) || null;
 
   const handleOpenImpactSignalInspect = (drop) => {
-    if (!drop || drop.caught) return;
+    if (!radarActive || !drop || drop.caught) return;
     if (celebrationStyle === 'confetti') {
       void prepareCelebrationAudio(rewardOpeningSound).catch(() => {});
     }
@@ -1027,13 +1064,13 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   };
 
   useEffect(() => {
-    if (!coords) return;
+    if (!coords || !radarActive) return;
     setImpactSignalDrops(drops => drops.map(drop => updateRewardLocation(drop, coords)));
     setMapRewardDrops(drops => drops.map(drop => updateRewardLocation(drop, coords)));
-  }, [coords]);
+  }, [coords, radarActive]);
 
   const handleOpenImpactDrop = (drop) => {
-    if (!drop || drop.caught) return;
+    if (!radarActive || !drop || drop.caught) return;
     if (!canOpenNearbyReward(drop)) {
       triggerToast(rewardHint(drop));
       return;
@@ -1091,6 +1128,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   };
 
   const handleRefreshImpactSignals = () => {
+    if (!radarActive) return;
     if (dailyAreaScansLeft <= 0) {
       triggerToast('Daily Area Scan used (1/1 today) — inspect existing beacons or check back tomorrow!');
       return;
@@ -1212,7 +1250,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   }, [lastEngagementAt, twelveHourReminderSent, notificationsEnabled]);
 
   const handleSelectMapRewardDrop = (drop) => {
-    if (!drop || drop.claimed) return;
+    if (!radarActive || !drop || drop.claimed) return;
     if (!canOpenNearbyReward(drop)) {
       triggerToast(rewardHint(drop));
       return;
@@ -1225,7 +1263,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   };
 
   const handleOpenMysteryGiftBox = () => {
-    if (!activeGiftDrop || giftBoxOpened || activeGiftDrop.claimed) return;
+    if (!radarActive || !activeGiftDrop || giftBoxOpened || activeGiftDrop.claimed) return;
     if (!canOpenNearbyReward(activeGiftDrop)) {
       triggerToast(rewardHint(activeGiftDrop));
       return;
@@ -2572,8 +2610,8 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
           .nearby-off { animation: nearby-off-pulse 2s ease-in-out infinite; }
         }
         @keyframes nearby-off-pulse {
-          0%, 100% { box-shadow: 0 0 0 0 #8379ff99; }
-          55% { box-shadow: 0 0 15px 7px #8379ff36; }
+          0%, 100% { box-shadow: 0 0 0 1px #9186ffac, 0 0 7px 2px #7969ff4a; }
+          55% { box-shadow: 0 0 0 5px #8379ff70, 0 0 18px 8px #8379ff62; }
         }
         @keyframes map-pin-wiggle {
           0%, 20%, 44%, 100% { transform: rotate(0); }
@@ -3247,7 +3285,9 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                     <div
                       ref={mapSurface}
                       aria-label="Live map"
-                      className="relative -mx-5 -mt-[124px] flex-1 overflow-hidden bg-[var(--map-land)]"
+                      onPointerDown={startMapDrag} onPointerMove={moveMapDrag}
+                      onPointerUp={stopMapDrag} onPointerCancel={stopMapDrag} onLostPointerCapture={stopMapDrag}
+                      className="relative -mx-5 -mt-[124px] flex-1 touch-none select-none overflow-hidden bg-[var(--map-land)] cursor-grab active:cursor-grabbing"
                     >
                       {!mapCenter && (
                         <div className="absolute inset-0 grid place-items-center">
@@ -3256,15 +3296,17 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                           </button>
                         </div>
                       )}
-                      {mapCenter && <React.Suspense fallback={null}><OpenFreeMap coords={coords} size={mapSize} daylight={daylight} /></React.Suspense>}
+                      {mapCenter && <React.Suspense fallback={null}><OpenFreeMap coords={viewCoords} size={mapSize} daylight={daylight} /></React.Suspense>}
                       {mapCenter && (
-                        <div aria-label="Your location" role="img" className="pointer-events-none absolute left-1/2 top-1/2 z-20 -translate-x-1/2 -translate-y-full">
+                        <div aria-label="Your location" role="img" className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-full" style={{
+                          left: `calc(50% + ${ownMapOffset.x}px)`, top: `calc(50% + ${ownMapOffset.y}px)`
+                        }}>
                           <MapPhotoPin photo={profile.avatar_url} crop={profile.avatar_crop} red self />
                         </div>
                       )}
                       <div className="pointer-events-none absolute inset-0">
                         {/* Procedural Mystery Reward Drops on Radar Map (Rare & Subtle Purple) */}
-                        {mapCenter &&
+                        {mapCenter && radarActive && !outsideNearby &&
                           mapRewardDrops
                             .filter((drop) => !drop.claimed && drop.position)
                             .map((drop) => {
@@ -3310,7 +3352,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                             })}
 
                         {/* Impact.com Partner Signal Silhouettes (Tiered Distance + Rarity Glow) */}
-                        {mapCenter &&
+                        {mapCenter && radarActive && !outsideNearby &&
                           impactSignalDrops
                             .filter((drop) => !drop.caught && drop.position)
                             .map((drop) => {
@@ -3387,7 +3429,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                             })}
 
                       </div>
-                      {mapCenter && radarActive && nearbyPinOffsets(visiblePeers, mapCenter, mapSize).map(({ peer, x, y, anchor }) => {
+                      {mapCenter && radarActive && !outsideNearby && nearbyPinOffsets(visiblePeers, mapCenter, mapSize, ownMapOffset, Boolean(pannedCenter)).map(({ peer, x, y, anchor }) => {
                         const connected = activePeerIds.has(peer.id);
                         return (
                           <React.Fragment key={peer.id}>
@@ -3410,6 +3452,18 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                           </React.Fragment>
                         );
                       })}
+                      {mapCenter && radarActive && <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-10"
+                        style={{ background: `radial-gradient(circle ${rangeRadius}px at calc(50% + ${ownMapOffset.x}px) calc(50% + ${ownMapOffset.y}px), transparent 73%, #ef1e5a38 88%, #ef1e5aaa 100%, #ef1e5ae5 119%)` }} />}
+                      {mapCenter && pannedCenter && (
+                        <div className="absolute inset-x-5 top-[158px] z-[60] flex flex-wrap items-center justify-end gap-2">
+                          {radarActive && viewDistance >= NEARBY_RADIUS_METERS * 0.82 && (
+                            <span role="status" className="rounded-full bg-[#471424]/95 px-3 py-1.5 text-xs font-semibold">
+                              {outsideNearby ? 'Outside Nearby range' : 'Near the edge of Nearby range'}
+                            </span>
+                          )}
+                          <button type="button" onClick={() => setPannedCenter(null)} className="wood-glass-pill rounded-full px-3 py-1.5 text-xs font-semibold">Back to my location</button>
+                        </div>
+                      )}
                       {radarActive && (nearbyStatus !== 'Nearby is on') && (
                         <p role="status" className="absolute inset-x-6 top-44 z-40 mx-auto w-fit max-w-[85%] rounded-xl bg-[#181825]/95 px-3 py-2 text-center text-xs text-white">
                           {nearbyStatus}
@@ -4292,7 +4346,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
           />
 
           {/* Floating Daily Signal Opens & 1x/Day Area Scan Pill above Bottom Menu */}
-          {activeTab === 'radar' && radarDisplayMode === 'map' && mapCenter && (
+          {activeTab === 'radar' && radarDisplayMode === 'map' && mapCenter && radarActive && !outsideNearby && (
             <div className="absolute inset-x-4 bottom-[86px] hellow-reward-controls z-[117] flex items-center justify-between gap-2 pointer-events-none">
               <button
                 type="button"
@@ -5682,7 +5736,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
           })()}
 
           {/* ==================== PROXIMITY MYSTERY GIFT POP-UP MODAL ==================== */}
-          {activeGiftDrop && (
+          {radarActive && activeGiftDrop && (
             <div
               onClick={() => setActiveGiftDrop(null)}
               className="absolute inset-0 z-[86] bg-black/82 backdrop-blur-xl flex items-center justify-center p-5 pb-24"
@@ -5779,7 +5833,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
           )}
 
           {/* ==================== IMPACT.COM PARTNER SIGNAL INSPECT & TIERED REVEAL MODAL ==================== */}
-          {inspectedSignalDrop && (() => {
+          {radarActive && inspectedSignalDrop && (() => {
             const { signal } = inspectedSignalDrop;
             const isCatchable = canOpenNearbyReward(inspectedSignalDrop);
             const hasDistance = Boolean(coords && inspectedSignalDrop.position);

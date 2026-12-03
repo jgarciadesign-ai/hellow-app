@@ -1,4 +1,4 @@
-import { distanceMeters } from './liveMap.js';
+import { distanceMeters, NEARBY_RADIUS_METERS } from './liveMap.js';
 
 export const REWARD_REACH_FEET = 25;
 const FEET_PER_METER = 3.28084;
@@ -21,7 +21,7 @@ const pointRewards = [
 
 export function generatePointsDrops(seed = 1, random = Math.random) {
   const offset = random() * Math.PI * 2;
-  return [[8, 17], [42, 58], [65, 95], [105, 130], [140, 170], [175, 200]].map(([min, max], index, sectors) => {
+  return [[8, 17], [60, 125], [175, 260], [310, 440], [495, 650], [685, Math.floor(NEARBY_RADIUS_METERS * FEET_PER_METER * 0.97)]].map(([min, max], index, sectors) => {
     const angle = offset + (index + random() * 0.55) * Math.PI * 2 / sectors.length;
     const distanceFt = Math.round(min + random() * (max - min));
     const reward = pointRewards[random() < 0.75 ? 0 : 1];
