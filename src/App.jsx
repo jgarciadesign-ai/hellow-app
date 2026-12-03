@@ -5,8 +5,9 @@ import ProfileSetup from './ProfileSetup.jsx';
 import { useLivePosition, useLiveAddress, useNearby } from './liveLocation.js';
 import { ConversationSteps, PartyShare, useLiveConversations, usePhoneShake } from './LiveConversation.jsx';
 import { useMapDaylight } from './mapDaylight.js';
+import { generatePointsDrops, REWARD_REACH_FEET, rewardReach } from './mapRewards.js';
 import MapPhotoPin from './MapPhotoPin.jsx';
-import { project, screenOffset, updateRewardLocation, distanceMeters, nearbyPinOffsets } from './liveMap.js';
+import { project, screenOffset, updateRewardLocation, nearbyPinOffsets } from './liveMap.js';
 import ContactCard from './ContactCard.jsx';
 import {
   Radar,
@@ -57,7 +58,6 @@ import connectionConfirmationSound from './assets/connection-confirmation.mp3';
 import rewardOpeningSound from './assets/reward-opening.mp3';
 
 const OpenFreeMap = React.lazy(() => import('./OpenFreeMap.jsx'));
-const REWARD_REACH_FEET = 25;
 
 const DEFAULT_AVATAR_CROP = { zoom: 1.05, x: 50, y: 18 };
 
@@ -71,77 +71,6 @@ function ProfileImage({ src, alt, className, style }) {
     </div>
   );
 }
-
-const MYSTERY_MAP_REWARD_POOL = [
-  {
-    type: 'points',
-    title: '+5 Bonus Points',
-    partner: 'HELLOW Drop',
-    subtitle: 'Instant proximity discovery boost',
-    pointsValue: 5,
-    badge: '5 PTS DROP',
-    emoji: '✨'
-  },
-  {
-    type: 'points',
-    title: '+10 Bonus Points',
-    partner: 'HELLOW Surge',
-    subtitle: 'Rare nearby radar cache unlocked',
-    pointsValue: 10,
-    badge: '10 PTS DROP',
-    emoji: '⚡'
-  },
-  {
-    type: 'voucher',
-    title: "Dunkin' Free Hot or Iced Coffee",
-    partner: "Dunkin'",
-    subtitle: 'Redeemable at 11 Salem St & Medford Sq',
-    pointsValue: 0,
-    badge: 'FREE COFFEE',
-    emoji: '☕',
-    code: 'DD-HLW-1FT'
-  },
-  {
-    type: 'voucher',
-    title: 'Grubhub $10 Lunch Drop',
-    partner: 'Grubhub',
-    subtitle: 'Instant delivery or pickup credit',
-    pointsValue: 0,
-    badge: 'GRUBHUB PERK',
-    emoji: '🥡',
-    code: 'GH-HLW-10'
-  },
-  {
-    type: 'voucher',
-    title: 'Uber Eats Free Delivery + $8 Off',
-    partner: 'Uber Eats',
-    subtitle: 'Valid on your next local order',
-    pointsValue: 0,
-    badge: 'UBER EATS',
-    emoji: '🍔',
-    code: 'UE-HLW-88'
-  },
-  {
-    type: 'voucher',
-    title: 'Uber Rides $12 Free Ride Credit',
-    partner: 'Uber Rides',
-    subtitle: 'Instant ride voucher for your next meetup',
-    pointsValue: 0,
-    badge: 'FREE RIDE',
-    emoji: '🚗',
-    code: 'UBR-HLW-12'
-  },
-  {
-    type: 'voucher',
-    title: 'Groupon 40% Off Local Experience',
-    partner: 'Groupon',
-    subtitle: 'Valid on nearby dining, shows & activities',
-    pointsValue: 0,
-    badge: 'GROUPON DEAL',
-    emoji: '🎟️',
-    code: 'GRP-HLW-40'
-  }
-];
 
 // Impact.com Partner Promotions, Promo Codes & Catalog Deals (Coarse Signals -> Full Reveal at Catch)
 const IMPACT_SIGNAL_DROPS_POOL = [
@@ -274,50 +203,6 @@ function generateImpactSignalDrops(seedOffset = 0, level = 1) {
       signal
     };
   });
-}
-
-function generateRandomMapRewardDrops(seedOffset = 0) {
-  // Rare procedural spawn: 1 testable drop within 25 ft (4 ft away) + 1 distant rare drop spread far across the map
-  const dropCount = 2;
-  const drops = [];
-  for (let i = 0; i < dropCount; i++) {
-    const entropy = Math.sin((seedOffset + 1) * 97.13 + i * 41.7) * 10000;
-    const frac = entropy - Math.floor(entropy);
-    const poolIdx = Math.floor(frac * MYSTERY_MAP_REWARD_POOL.length);
-    const rewardTemplate = MYSTERY_MAP_REWARD_POOL[poolIdx];
-
-    if (i === 0) {
-      // First calculated drop spawns within 25 ft (4 ft away) of the user's live location
-      const angle = ((seedOffset * 73) % 360) * (Math.PI / 180);
-      drops.push({
-        id: `drop-${seedOffset}-${i}-${Date.now()}`,
-        distanceFt: 4,
-        distanceLabel: '4 ft away',
-        mapCoord: {
-          x: Number((50 + Math.cos(angle) * 2.8).toFixed(1)),
-          y: Number((47 + Math.sin(angle) * 2.6).toFixed(1))
-        },
-        claimed: false,
-        reward: rewardTemplate
-      });
-    } else {
-      const angle = (145 + ((seedOffset * 83) % 190)) * (Math.PI / 180);
-      const radiusPct = 28 + (Math.floor(frac * 10) % 9);
-      const estFeet = Math.round(radiusPct * 24);
-      drops.push({
-        id: `drop-${seedOffset}-${i}-${Date.now()}`,
-        distanceFt: estFeet,
-        distanceLabel: `${estFeet} ft away`,
-        mapCoord: {
-          x: Math.max(10, Math.min(90, Number((50 + Math.cos(angle) * radiusPct).toFixed(1)))),
-          y: Math.max(12, Math.min(86, Number((47 + Math.sin(angle) * radiusPct).toFixed(1))))
-        },
-        claimed: false,
-        reward: rewardTemplate
-      });
-    }
-  }
-  return drops;
 }
 
 const REWARD_PARTNERS = [
@@ -1067,8 +952,14 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   }
 
   function canOpenNearbyReward(drop) {
-    return !!drop.position && !!position && Date.now() - position.timestamp < 25000
-      && position.coords.accuracy <= 35 && distanceMeters(position.coords, drop.position) * 3.28084 <= REWARD_REACH_FEET;
+    return rewardReach(drop.position, position) === 'ready';
+  }
+
+  function rewardHint(drop) {
+    const state = rewardReach(drop.position, position);
+    if (state === 'waiting') return 'Waiting for an updated location to unlock this reward.';
+    if (state === 'accuracy') return 'GPS is too imprecise. Enable Precise Location or try outdoors.';
+    return `Move within about ${REWARD_REACH_FEET} feet to unlock.`;
   }
 
   const [selectedPeer, setSelectedPeer] = useState(null);
@@ -1097,9 +988,10 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   // Proximity Mystery Reward Drops on Radar Map
   const [mapRewardSeed, setMapRewardSeed] = useState(1);
   const [mapRewardDrops, setMapRewardDrops] = useState(() =>
-    generateRandomMapRewardDrops(1)
+    generatePointsDrops(1)
   );
-  const [activeGiftDrop, setActiveGiftDrop] = useState(null);
+  const [activeGiftId, setActiveGiftDrop] = useState(null);
+  const activeGiftDrop = mapRewardDrops.find(drop => drop.id === activeGiftId);
   const [giftBoxOpened, setGiftBoxOpened] = useState(false);
 
   // Impact.com Partner Signal Inspect Mechanic (Silhouette, Rarity Glow, Tiered Reveal & Consolation Refund)
@@ -1140,11 +1032,10 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
     setMapRewardDrops(drops => drops.map(drop => updateRewardLocation(drop, coords)));
   }, [coords]);
 
-  const handleOpenImpactDropAtFiveFeet = (drop) => {
-    if (!drop) return;
-    // Partner signal rewards strictly require GPS proximity <= 5 feet before opening
+  const handleOpenImpactDrop = (drop) => {
+    if (!drop || drop.caught) return;
     if (!canOpenNearbyReward(drop)) {
-      triggerToast('Walk within 25 feet and wait for an accurate GPS fix to open.');
+      triggerToast(rewardHint(drop));
       return;
     }
 
@@ -1323,20 +1214,20 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   const handleSelectMapRewardDrop = (drop) => {
     if (!drop || drop.claimed) return;
     if (!canOpenNearbyReward(drop)) {
-      triggerToast('Walk within 25 feet and wait for an accurate GPS fix to open.');
+      triggerToast(rewardHint(drop));
       return;
     }
     if (celebrationStyle === 'confetti') {
       void prepareCelebrationAudio(rewardOpeningSound).catch(() => {});
     }
     setGiftBoxOpened(false);
-    setActiveGiftDrop(drop);
+    setActiveGiftDrop(drop.id);
   };
 
   const handleOpenMysteryGiftBox = () => {
-    if (!activeGiftDrop || giftBoxOpened) return;
+    if (!activeGiftDrop || giftBoxOpened || activeGiftDrop.claimed) return;
     if (!canOpenNearbyReward(activeGiftDrop)) {
-      triggerToast('Move within 25 feet of the gift to open it.');
+      triggerToast(rewardHint(activeGiftDrop));
       return;
     }
     setGiftBoxOpened(true);
@@ -1348,10 +1239,8 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
       )
     );
 
-    if (prize.type === 'points' && prize.pointsValue > 0) {
-      setPoints((p) => p + prize.pointsValue);
-      triggerPointsPopup(prize.pointsValue);
-    }
+    setPoints((p) => p + prize.pointsValue);
+    triggerPointsPopup(prize.pointsValue);
 
     triggerCelebration(rewardOpeningSound);
     triggerToast(`Unlocked ${prize.title}!`);
@@ -1360,8 +1249,8 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   const handleSpawnNextCalculatedDrops = () => {
     const nextSeed = mapRewardSeed + 1;
     setMapRewardSeed(nextSeed);
-    setMapRewardDrops(generateRandomMapRewardDrops(nextSeed).map(drop => coords ? updateRewardLocation(drop, coords) : drop));
-    triggerToast('Scanned nearby radius. A new mystery drop appeared.');
+    setMapRewardDrops(generatePointsDrops(nextSeed).map(drop => coords ? updateRewardLocation(drop, coords) : drop));
+    triggerToast('Scanned nearby radius. New points drops appeared.');
   };
 
   const triggerPointsPopup = (amount = 5) => {
@@ -3039,7 +2928,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                       : addressFailed ? 'Address unavailable' : 'Finding your address…'}</span>
                   </div>}
                   {radarDisplayMode === 'map' && mapCenter && (
-                    <div aria-label="Map attribution" className={`pointer-events-auto absolute inset-x-0 top-full mx-auto flex w-max items-center justify-center gap-1.5 rounded px-2 py-1 text-[10px] leading-none ${daylight ? "text-[#b5b8c0] [text-shadow:0_1px_2px_#343641]" : "bg-[#15151e]/95 text-[#a5a6ad]"}`}>
+                    <div aria-label="Map attribution" className={`pointer-events-auto absolute inset-x-0 top-full mx-auto flex w-max items-center justify-center gap-1.5 rounded px-2 py-1 text-[10px] leading-none ${daylight ? "text-[#b5b8c0]" : "bg-[#15151e]/95 text-[#a5a6ad]"}`}>
                       <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer" className="underline underline-offset-2">© OpenMapTiles</a>
                       <span aria-hidden="true">·</span>
                       <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="underline underline-offset-2">© OpenStreetMap contributors</a>
@@ -3369,7 +3258,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                       )}
                       {mapCenter && <React.Suspense fallback={null}><OpenFreeMap coords={coords} size={mapSize} daylight={daylight} /></React.Suspense>}
                       {mapCenter && (
-                        <div aria-label="Your location" role="img" className="pointer-events-none absolute left-1/2 top-1/2 z-40 -translate-x-1/2 -translate-y-full">
+                        <div aria-label="Your location" role="img" className="pointer-events-none absolute left-1/2 top-1/2 z-20 -translate-x-1/2 -translate-y-full">
                           <MapPhotoPin photo={profile.avatar_url} crop={profile.avatar_crop} red self />
                         </div>
                       )}
@@ -3390,7 +3279,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                                   }}
                                   style={rewardMarkerStyle(drop)}
                                   className={`pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center cursor-pointer transition-all hover:scale-110 ${
-                                    isInReach ? 'z-[45] opacity-90 hover:opacity-100' : 'z-20 opacity-60 hover:opacity-95'
+                                    isInReach ? 'z-[44] opacity-90 hover:opacity-100' : 'z-30 opacity-75 hover:opacity-100'
                                   }`}
                                 >
                                   <div className="relative flex items-center justify-center">
@@ -3414,7 +3303,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                                         : 'bg-[#1D1E3A]/65 border-[#6366FF]/20 text-[#A5A6FF]/85'
                                     }`}
                                   >
-                                    {isInReach ? `${drop.distanceFt} ft • Gift` : drop.distanceLabel}
+                                    {isInReach ? 'Points · Open' : `${drop.distanceLabel} · Points`}
                                   </span>
                                 </button>
                               );
@@ -3461,7 +3350,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                                   }}
                                   style={rewardMarkerStyle(drop)}
                                   className={`pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center cursor-pointer transition-transform hover:scale-110 ${
-                                    isCatchable ? 'z-[44]' : 'z-[26]'
+                                    isCatchable ? 'z-[43]' : 'z-[31]'
                                   }`}
                                 >
                                   <div className="relative flex items-center justify-center">
@@ -5803,7 +5692,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
               >
                 <div className="flex items-center justify-between">
                   <span className="px-3 py-1 rounded-full theme-crimson-pill text-[10px] font-bold uppercase tracking-wider">
-                    {giftBoxOpened ? activeGiftDrop.reward.badge : '1 ft Proximity Drop'}
+                    {giftBoxOpened ? activeGiftDrop.reward.badge : 'Nearby Points Drop'}
                   </span>
                   <button
                     type="button"
@@ -5819,7 +5708,8 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                     <button
                       type="button"
                       onClick={handleOpenMysteryGiftBox}
-                      className="mx-auto w-24 h-24 rounded-[28px] red-glass border border-white/40 flex items-center justify-center shadow-[0_0_34px_rgba(239,30,90,0.55)] hover:scale-105 active:scale-95 transition-transform cursor-pointer animate-bounce"
+                      disabled={!canOpenNearbyReward(activeGiftDrop)}
+                      className="mx-auto w-24 h-24 rounded-[28px] red-glass border border-white/40 flex items-center justify-center shadow-[0_0_34px_rgba(239,30,90,0.55)] hover:scale-105 active:scale-95 transition-transform cursor-pointer motion-safe:animate-bounce disabled:animate-none disabled:opacity-50"
                     >
                       <Gift className="w-12 h-12 text-white" />
                     </button>
@@ -5829,14 +5719,17 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                         Mystery Reward Found!
                       </h3>
                       <p className="text-xs text-white/75 leading-relaxed">
-                        You’re <strong className="text-white">{activeGiftDrop.distanceFt} ft away</strong> (within 25 ft) from a hidden HELLOW drop. Tap to open and reveal your prize!
+                        {canOpenNearbyReward(activeGiftDrop)
+                          ? 'Open the gift to collect your points.'
+                          : rewardHint(activeGiftDrop)}
                       </p>
                     </div>
 
                     <button
                       type="button"
                       onClick={handleOpenMysteryGiftBox}
-                      className="w-full py-3 rounded-full theme-cta-btn text-xs font-bold shadow-md cursor-pointer"
+                      disabled={!canOpenNearbyReward(activeGiftDrop)}
+                      className="w-full py-3 rounded-full theme-cta-btn text-xs font-bold shadow-md cursor-pointer disabled:opacity-50"
                     >
                       Tap to Open Gift Box
                     </button>
@@ -5859,28 +5752,17 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                       </p>
                     </div>
 
-                    {activeGiftDrop.reward.code && (
-                      <div className="p-3 rounded-2xl wood-glass-pill-inner flex items-center justify-between gap-2">
-                        <span className="text-[10px] font-semibold uppercase tracking-wider text-white/65">
-                          Voucher Code
-                        </span>
-                        <span className="text-xs font-bold tracking-widest text-[var(--accent-secondary)]">
-                          {activeGiftDrop.reward.code}
-                        </span>
-                      </div>
-                    )}
-
                     <div className="flex items-center gap-2 pt-1">
-                      <button
+                      {mapRewardDrops.every(drop => drop.claimed) && <button
                         type="button"
                         onClick={() => {
                           setActiveGiftDrop(null);
                           handleSpawnNextCalculatedDrops();
                         }}
-                        className="flex-1 py-2.5 rounded-full wood-glass-pill hover:bg-white/15 text-xs font-semibold text-white cursor-pointer"
+                        className="flex-1 rounded-full wood-glass-pill py-2.5 text-xs font-semibold"
                       >
-                        Scan New Drop
-                      </button>
+                        Find More Points
+                      </button>}
                       <button
                         type="button"
                         onClick={() => setActiveGiftDrop(null)}
@@ -5938,7 +5820,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                           ? 'Opened Reward Reveal'
                           : isCatchable
                           ? `Unlocked (${inspectedSignalDrop.distanceFt} ft • ≤ 25 ft)`
-                          : hasDistance ? `Locked • ${inspectedSignalDrop.distanceFt} ft away (Need ≤ 25 ft)` : 'Waiting for GPS'}
+                          : hasDistance ? `Locked · ${inspectedSignalDrop.distanceLabel}` : 'Waiting for GPS'}
                       </span>
                     </div>
 
@@ -6057,25 +5939,10 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                             Unknown {signal.category} Reward
                           </h3>
                           <p className="text-[11px] text-white/75">
-                            {!hasDistance ? 'Turn on location to find this reward' : inspectedSignalDrop.distanceFt > REWARD_REACH_FEET
-                              ? `${inspectedSignalDrop.distanceFt} ft (${inspectedSignalDrop.distanceMeters}m) away • Must be within 25 ft to open`
-                              : `${inspectedSignalDrop.distanceFt} ft away (within 25 ft) • ${signal.payoffLabel}`}
+                            {isCatchable ? signal.payoffLabel : rewardHint(inspectedSignalDrop)}
                           </p>
                         </div>
                       </div>
-
-                      {/* 5-Foot Proximity Requirement Banner */}
-                      {hasDistance && inspectedSignalDrop.distanceFt > REWARD_REACH_FEET && (
-                        <div className="p-2.5 rounded-2xl red-glass border border-[#EF1E5A]/50 flex items-center justify-between gap-2 text-[11px]">
-                          <span className="flex items-center gap-1.5 font-semibold text-white">
-                            <Lock className="w-3.5 h-3.5 text-[#FF85A6] shrink-0" />
-                            <span>Locked until you are within 25 feet</span>
-                          </span>
-                          <span className="px-2 py-0.5 rounded-full bg-black/50 text-[10px] font-bold text-white/90 shrink-0">
-                            {inspectedSignalDrop.distanceFt - REWARD_REACH_FEET} ft to go
-                          </span>
-                        </div>
-                      )}
 
                       {/* Tiered Distance & Scan Signals Grid */}
                       <div className="p-3.5 rounded-2xl wood-glass-pill space-y-2.5 text-xs">
@@ -6159,7 +6026,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                           dailySignalOpensLeft > 0 ? (
                             <button
                               type="button"
-                              onClick={() => handleOpenImpactDropAtFiveFeet(inspectedSignalDrop)}
+                              onClick={() => handleOpenImpactDrop(inspectedSignalDrop)}
                               className="w-full py-3 px-4 rounded-full theme-cta-btn text-xs font-bold flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
                             >
                               <Sparkles className="w-3.5 h-3.5" />
@@ -6170,7 +6037,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                           ) : points >= 50 ? (
                             <button
                               type="button"
-                              onClick={() => handleOpenImpactDropAtFiveFeet(inspectedSignalDrop)}
+                              onClick={() => handleOpenImpactDrop(inspectedSignalDrop)}
                               className="w-full py-3 px-4 rounded-full theme-crimson-pill text-xs font-bold flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
                             >
                               <Sparkles className="w-3.5 h-3.5" />
@@ -6194,7 +6061,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                               <span className="flex items-center gap-1.5 font-semibold text-white">
                                 <Navigation className="w-3.5 h-3.5 text-[var(--accent-secondary)] animate-pulse shrink-0" />
                                 <span>
-                                  {coords ? 'Live GPS' : 'Waiting for GPS'}
+                                  {rewardReach(inspectedSignalDrop.position, position) === 'distance' ? 'Live GPS' : 'Waiting for GPS'}
                                 </span>
                               </span>
                               <span className="font-bold text-[var(--accent-secondary)]">
