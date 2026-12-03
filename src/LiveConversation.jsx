@@ -7,7 +7,7 @@ export function useLiveConversations(client, memberId, { onStarted, onPoints }) 
   const callbacks = useRef({ onStarted, onPoints });
   useEffect(() => { callbacks.current = { onStarted, onPoints }; }, [onStarted, onPoints]);
   const action = useCallback(async (peerId, command, share = {}) => {
-    const { error } = await client.rpc('hellow_conversation', { p_peer: peerId, p_action: command, ...share });
+    const { error } = await client.rpc('hellow_social_action', { p_peer: peerId, p_action: command, ...share });
     if (error) throw error;
   }, [client]);
 
@@ -18,13 +18,16 @@ export function useLiveConversations(client, memberId, { onStarted, onPoints }) 
     busy.current = true;
     try {
       const previous = current.current;
-      const { data, error } = await client.rpc('list_hellow_conversations');
+      const { data, error } = await client.rpc('list_hellow_social');
       if (error) throw error;
       const records = data || [];
       current.current = records;
       setRows(records);
-      records.filter(row => row.session_id && !previous.some(item => item.session_id === row.session_id))
-        .forEach(row => callbacks.current.onStarted(row));
+      records.filter(row => row.session_id).forEach(row => {
+        const before = previous.find(item => item.session_id === row.session_id);
+        const joined = before && row.members.find(member => !before.members.some(existing => existing.id === member.id));
+        if (!before || joined) callbacks.current.onStarted(joined ? { ...row, display_name: joined.name } : row);
+      });
       if (records.some(row => row.session_id) || previous.some(row => row.session_id)) {
         const { data: balance } = await client.from('profiles').select('points').eq('id', memberId).single();
         if (Number.isInteger(balance?.points)) callbacks.current.onPoints(balance.points);
@@ -99,7 +102,7 @@ export function usePhoneTap(rooms, sendTap) {
   return { arm, listening: id => peerId === id && mode === 'motion' };
 }
 
-export function ConversationSteps({ room, listening, onWave, onTap, onEnd }) {
+export function ConversationSteps({ room, listening, inviting, onWave, onTap, onEnd }) {
   const [showFallback, setShowFallback] = useState(false);
   if (room?.session_id) return <div className="red-glass flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-sm">
     <span>Connected now</span>
@@ -116,7 +119,7 @@ export function ConversationSteps({ room, listening, onWave, onTap, onEnd }) {
     </div>
   );
   return <button type="button" className="theme-cta-btn rounded-full px-4 py-2 text-sm font-semibold" onClick={onWave}>
-    {room?.waved_back ? 'Wave back' : room?.waved ? 'Wave again' : 'Send a wave'}
+    {room?.waved_back ? 'Wave back' : room?.waved ? 'Wave again' : inviting ? 'Wave to invite' : 'Send a wave'}
   </button>;
 }
 
@@ -130,7 +133,7 @@ function videoEmbed(value) {
   return null;
 }
 
-export function PartyShare({ client, room, peer, onAction, onClose }) {
+export function PartyShare({ client, room, peers, onAction, onClose }) {
   const [link, setLink] = useState('');
   const [error, setError] = useState('');
   const [media, setMedia] = useState(null);
@@ -139,7 +142,7 @@ export function PartyShare({ client, room, peer, onAction, onClose }) {
   useEffect(() => {
     let active = true;
     setMedia(null);
-    if (room.share_id) client.rpc('hellow_shared_media', { p_id: room.share_id }).then(({ data, error }) => {
+    if (room.share_id) client.rpc('hellow_social_media', { p_id: room.share_id }).then(({ data, error }) => {
       if (!active) return;
       if (error) setError('Could not load the shared media.');
       else setMedia(data);
@@ -159,7 +162,7 @@ export function PartyShare({ client, room, peer, onAction, onClose }) {
   return (
     <section role="dialog" aria-label="Party Share" className="apple-glass-strong max-h-full w-full space-y-4 overflow-y-auto no-scrollbar rounded-3xl p-5">
       <div className="flex items-center justify-between gap-3">
-        <h3 className="font-editorial text-xl"><Cast className="mr-2 inline size-4" />Party Share with {room.display_name}</h3>
+        <h3 className="font-editorial text-xl"><Cast className="mr-2 inline size-4" />Party Share</h3>
         <button type="button" aria-label="Close Party Share" onClick={onClose}><X className="size-5" /></button>
       </div>
       {!room.share_id ? <>
@@ -198,11 +201,16 @@ export function PartyShare({ client, room, peer, onAction, onClose }) {
         {room.sharing && <button type="button" className="rounded-full red-glass px-3 py-2 text-xs" onClick={() => void onAction('stop_share').catch(reason => setError(reason.message))}>Stop sharing</button>}
       </>}
       {error && <p role="alert" className="text-xs text-rose-300">{error}</p>}
-      <div className="flex items-center gap-2 text-xs">
-        <span className="party-avatar inline-grid size-9 place-items-center overflow-hidden rounded-full border-2 border-[#EF1E5A] bg-[#292543]">
-          {peer?.photo ? <img className="size-full object-cover" src={peer.photo} alt="" /> : room.display_name.slice(0, 1)}
-        </span>
-        {room.display_name}
+      <div className="flex flex-wrap items-center gap-3 text-xs">
+        {room.members.map(member => {
+          const photo = peers.find(peer => peer.id === member.id)?.photo;
+          return <div key={member.id} className="flex items-center gap-1.5">
+            <span className="party-avatar inline-grid size-9 place-items-center overflow-hidden rounded-full border-2 border-[#EF1E5A] bg-[#292543]">
+              {photo ? <img className="size-full object-cover" src={photo} alt="" /> : member.name.slice(0, 1)}
+            </span>
+            {member.name}
+          </div>;
+        })}
       </div>
     </section>
   );

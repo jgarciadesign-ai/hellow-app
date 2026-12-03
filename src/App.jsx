@@ -5,9 +5,7 @@ import ProfileSetup from './ProfileSetup.jsx';
 import { useLivePosition, useLiveAddress, useNearby } from './liveLocation.js';
 import { ConversationSteps, PartyShare, useLiveConversations, usePhoneTap } from './LiveConversation.jsx';
 import MapPhotoPin from './MapPhotoPin.jsx';
-import { useConnections } from './useConnections.js';
 import { project, screenOffset, updateRewardLocation, distanceMeters, nearbyPinOffsets } from './liveMap.js';
-import ConnectionsPanel from './ConnectionsPanel.jsx';
 import ContactCard from './ContactCard.jsx';
 import {
   Radar,
@@ -914,15 +912,11 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   const [radarDisplayMode, setRadarDisplayMode] = useState('map');
   const [carouselIndex, setCarouselIndex] = useState(0);
   const [carouselTouchStartX, setCarouselTouchStartX] = useState(null);
-  const [showAddress, setShowAddress] = useState(false);
   const [mapLocationEnabled, setMapLocationEnabled] = useState(false);
   const [mapSize, setMapSize] = useState({ width: 0, height: 0 });
   const mapSurface = useRef(null);
-  const position = useLivePosition(showAddress || mapLocationEnabled || radarActive, message => triggerToast(message));
-  const { address: location, failed: addressFailed } = useLiveAddress(showAddress, position);
-  const { connections, refresh: refreshConnections } = useConnections(client, onRefreshConnections);
-  const acceptedConnections = connections.filter(connection => connection.accepted);
-  const connectionByUsername = new Map(connections.map(connection => [connection.username, connection]));
+  const position = useLivePosition(mapLocationEnabled || radarActive, message => triggerToast(message));
+  const { address: location, failed: addressFailed } = useLiveAddress(radarActive, position);
   const { peers: nearby, status: nearbyStatus } = useNearby(client, radarActive, position);
   const peers = React.useMemo(() => nearby.map(member => ({
     id: member.id, username: member.username, name: member.display_name, venueSpot: member.profession,
@@ -931,16 +925,14 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
     icebreakers: member.icebreaker_prompt ? [{ title: member.icebreaker_title, prompt: member.icebreaker_prompt }] : [],
     photo: member.avatar_url, crop: member.avatar_crop, latitude: member.map_lat, longitude: member.map_lon
   })), [nearby]);
-  const [requestPending, setRequestPending] = useState(false);
   const coords = position?.coords;
   const mapCenter = coords ? project(coords.latitude, coords.longitude) : null;
 
-  const [partyPeerId, setPartyPeerId] = useState(null);
+  const [partyRoomId, setPartyRoomId] = useState(null);
   const [nearbySearch, setNearbySearch] = useState('');
   const [outgoingWave, setOutgoingWave] = useState(null);
   const [dismissedWaves, setDismissedWaves] = useState([]);
   const [wavePending, setWavePending] = useState(false);
-  const [disconnecting, setDisconnecting] = useState(null);
   const lastServerPoints = useRef(profile.points);
   const { rows: rooms, action: conversationAction } = useLiveConversations(client, profile.id, {
     onStarted: room => {
@@ -949,7 +941,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
       setShowQuickConnectSheet(false);
       setActiveTab('persona');
       triggerCelebration(connectionConfirmationSound, room.display_name, true);
-      void refreshConnections().catch(() => {});
+      void onRefreshConnections().catch(() => {});
     },
     onPoints: balance => {
       const change = balance - lastServerPoints.current;
@@ -961,13 +953,16 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
     }
   });
   const activeRooms = rooms.filter(room => room.session_id);
-  const partyRoom = activeRooms.find(room => room.peer_id === partyPeerId);
+  const liveRoom = activeRooms[0];
+  const liveMembers = liveRoom?.members || [];
+  const activePeerIds = new Set(liveMembers.map(member => member.id));
+  const partyRoom = activeRooms.find(room => room.session_id === partyRoomId);
   const incomingParty = activeRooms.find(room => room.share_id && !room.sharing);
   const openedParty = useRef(null);
   useEffect(() => {
     if (!incomingParty || incomingParty.share_id === openedParty.current) return;
     openedParty.current = incomingParty.share_id;
-    setPartyPeerId(incomingParty.peer_id);
+    setPartyRoomId(incomingParty.session_id);
   }, [incomingParty]);
 
   function prepareConnectionAudio() {
@@ -1023,16 +1018,10 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
     }
   }
 
-  async function removeConnection(connection) {
-    const { error } = await client.rpc('remove_hellow_connection', { p_id: connection.id });
-    if (error) { triggerToast(error.message || 'Could not remove this connection.'); return; }
-    setDisconnecting(null);
-    await refreshConnections().catch(() => {});
-    triggerToast(`Disconnected from @${connection.username}.`);
-  }
-
-  const nearbyOptions = [...peers, ...rooms.filter(room => !peers.some(peer => peer.id === room.peer_id))
-    .map(room => ({ id: room.peer_id, username: room.username, name: room.display_name, icebreakers: [] }))]
+  const roster = liveMembers.filter(member => !peers.some(peer => peer.id === member.id));
+  const pendingWaves = rooms.filter(room => !room.session_id && !peers.some(peer => peer.id === room.peer_id))
+    .map(room => ({ id: room.peer_id, username: room.username, name: room.display_name, icebreakers: [] }));
+  const nearbyOptions = [...peers, ...roster, ...pendingWaves]
     .filter(peer => `${peer.name} @${peer.username}`.toLowerCase().includes(nearbySearch.trim().toLowerCase()));
 
   const [featuredIcebreaker, setFeaturedIcebreaker] = useState(null);
@@ -1066,29 +1055,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
     if (!enabled) setMapLocationEnabled(true);
     sessionStorage.setItem(nearbyPreference, enabled ? 'on' : 'off');
     setRadarActive(enabled);
-    triggerToast(enabled
-      ? 'Nearby is on. Nearby members can see your profile and approximate location.'
-      : 'Nearby is off. Your address stays private.');
-  }
-
-  function toggleAddress() {
-    if (!showAddress) triggerToast('Your address is private. Turn on Nearby to find other members.');
-    setShowAddress(current => !current);
-  }
-
-  async function requestNearbyConnection(peer) {
-    if (requestPending || connectionByUsername.has(peer.username)) return;
-    setRequestPending(true);
-    try {
-      const { error } = await client.rpc('request_hellow_connection', { p_username: peer.username });
-      if (error) throw error;
-      await refreshConnections().catch(() => {});
-      triggerToast(`Connection request sent to @${peer.username}.`);
-    } catch (error) {
-      triggerToast(error.message || 'Could not send the connection request.');
-    } finally {
-      setRequestPending(false);
-    }
+    if (!enabled) triggerToast('Nearby is off.');
   }
 
   function rewardMarkerStyle(drop) {
@@ -2796,6 +2763,13 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
         @media (prefers-reduced-motion: no-preference) {
           .map-pin-wiggle { animation: map-pin-wiggle 2.8s ease-in-out infinite; }
         }
+        @media (prefers-reduced-motion: no-preference) {
+          .nearby-off { animation: nearby-off-pulse 2s ease-in-out infinite; }
+        }
+        @keyframes nearby-off-pulse {
+          0%, 100% { box-shadow: 0 0 0 0 #8379ff99; }
+          55% { box-shadow: 0 0 15px 7px #8379ff36; }
+        }
         @keyframes map-pin-wiggle {
           0%, 20%, 44%, 100% { transform: rotate(0); }
           27%, 39% { transform: rotate(-6deg); }
@@ -3077,7 +3051,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                     ? appTheme === 'violet-crimson'
                       ? 'bg-[#EF1E5A] text-white shadow-[0_0_16px_rgba(239,30,90,0.55)]'
                       : 'bg-white text-[#060D0A] shadow-[0_0_16px_rgba(183,228,199,0.45)]'
-                    : 'wood-glass-pill text-white/65'
+                    : 'wood-glass-pill nearby-off text-[#a6a2ff]'
                 }`}
                 aria-pressed={radarActive}
                 aria-label={radarActive ? 'Turn off Nearby' : 'Turn on Nearby'}
@@ -3142,15 +3116,12 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                     </button>
                   </div>
 
-                  <button type="button" onClick={() => {
-                    setMapLocationEnabled(true);
-                    if (!showAddress) toggleAddress();
-                  }} className="wood-glass-pill pointer-events-auto ml-2 inline-flex min-w-0 max-w-[55%] items-center gap-1.5 rounded-full px-3 py-2 text-left text-[11px] font-semibold">
+                  {radarActive && <div role="status" className="wood-glass-pill ml-2 inline-flex min-w-0 max-w-[55%] items-center gap-1.5 rounded-full px-3 py-2 text-[11px] font-semibold">
                     <MapPin className="size-3.5 shrink-0 text-[var(--accent-secondary)]" aria-hidden="true" />
                     <span className="truncate">{location?.street || location?.town
                       ? [location.street, location.town].filter(Boolean).join(', ')
-                      : showAddress ? (addressFailed ? 'Address unavailable' : 'Finding your address…') : 'Show my address'}</span>
-                  </button>
+                      : addressFailed ? 'Address unavailable' : 'Finding your address…'}</span>
+                  </div>}
                 </div>
 
                 {radarDisplayMode === 'cards' ? (
@@ -3306,7 +3277,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                             }
 
                             const peer = slide.peer;
-                            const isPeerConnected = Boolean(connectionByUsername.get(peer.username)?.accepted || activeRooms.some(room => room.peer_id === peer.id));
+                            const isPeerConnected = activePeerIds.has(peer.id);
                             const peerLevel = getSocialLevelInfo(
                               peer.connectionsCount
                             );
@@ -3469,11 +3440,11 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                       {!mapCenter && (
                         <div className="absolute inset-0 grid place-items-center">
                           <button type="button" onClick={() => setMapLocationEnabled(true)} className="wood-glass-pill rounded-full px-4 py-2 text-xs font-semibold">
-                            {mapLocationEnabled || radarActive || showAddress ? 'Waiting for GPS…' : 'Center on my location'}
+                            {mapLocationEnabled || radarActive ? 'Waiting for GPS…' : 'Center on my location'}
                           </button>
                         </div>
                       )}
-                      {mapCenter && <React.Suspense fallback={null}><OpenFreeMap coords={coords} /></React.Suspense>}
+                      {mapCenter && <React.Suspense fallback={null}><OpenFreeMap coords={coords} size={mapSize} /></React.Suspense>}
                       {mapCenter && (
                         <div aria-label="Your location" role="img" className="pointer-events-none absolute left-1/2 top-1/2 z-40 -translate-x-1/2 -translate-y-full">
                           <MapPhotoPin photo={profile.avatar_url} crop={profile.avatar_crop} red self />
@@ -3605,7 +3576,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
 
                       </div>
                       {mapCenter && radarActive && nearbyPinOffsets(visiblePeers, mapCenter, mapSize).map(({ peer, x, y, anchor }) => {
-                        const connected = Boolean(connectionByUsername.get(peer.username)?.accepted || activeRooms.some(room => room.peer_id === peer.id));
+                        const connected = activePeerIds.has(peer.id);
                         return (
                           <React.Fragment key={peer.id}>
                             {Math.hypot(x - anchor.x, y - anchor.y) > 3 && (
@@ -3627,14 +3598,6 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                           </React.Fragment>
                         );
                       })}
-                      <div className="pointer-events-none absolute inset-x-5 top-44 z-50 flex justify-end">
-                        <button type="button" onClick={toggleNearby} aria-pressed={radarActive}
-                          className="pointer-events-auto rounded-full bg-[#181825]/90 px-3 py-1.5 text-xs font-semibold shadow">
-                          {radarActive
-                            ? (nearbyStatus === 'Nearby is on' ? `Nearby on · ${visiblePeers.length} found` : nearbyStatus)
-                            : 'Turn on Nearby'}
-                        </button>
-                      </div>
                       {/* Floating Daily Signal Opens & 1x/Day Area Scan Pill above Bottom Menu */}
                       {mapCenter && (
                         <div className="absolute inset-x-4 bottom-[86px] z-30 flex items-center justify-between gap-2 pointer-events-none">
@@ -3736,26 +3699,14 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
 
                 {/* Elevated Identity Over Portrait Fade + Level Meter on Dark Background */}
                 <div className="relative z-20 -mt-32 space-y-3.5 px-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    {showAddress ? (
-                      <div className="inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 rounded-2xl px-3 py-2 wood-glass-pill">
-                        <MapPin className="h-3.5 w-3.5 shrink-0 text-[#EF1E5A]" aria-hidden="true" />
-                        <span className="text-[11px] font-semibold">{location?.street || location?.town
-                          ? [location.street, location.town].filter(Boolean).join(', ')
-                          : addressFailed ? 'Address unavailable. Retrying…' : 'Finding your address…'}</span>
-                        <button type="button" onClick={toggleAddress} className="text-[10px] font-semibold underline">Hide</button>
-                      </div>
-                    ) : (
-                      <button type="button" onClick={toggleAddress} className="inline-flex items-center gap-2 rounded-2xl px-3 py-2 wood-glass-pill text-[11px] font-semibold">
-                        <MapPin className="h-3.5 w-3.5 shrink-0 text-[#EF1E5A]" aria-hidden="true" />
-                        Show my address
-                      </button>
-                    )}
-                    <button type="button" aria-pressed={radarActive} onClick={toggleNearby}
-                      className="wood-glass-pill rounded-full px-3 py-2 text-[11px] font-semibold">
-                      {radarActive ? 'Nearby on' : 'Turn on Nearby'}
-                    </button>
-                  </div>
+                  {radarActive && (
+                    <div role="status" className="inline-flex max-w-full items-center gap-2 rounded-2xl px-3 py-2 wood-glass-pill">
+                      <MapPin className="size-3.5 shrink-0 text-[#EF1E5A]" aria-hidden="true" />
+                      <span className="text-[11px] font-semibold">{location?.street || location?.town
+                        ? [location.street, location.town].filter(Boolean).join(', ')
+                        : addressFailed ? 'Address unavailable' : 'Finding your address…'}</span>
+                    </div>
+                  )}
 
                   <div className="apple-glass-strong rounded-[26px] p-4 space-y-2.5">
                     <div className="flex items-start justify-between gap-3">
@@ -3811,43 +3762,27 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                       );
                     })()}
 
-                    <section aria-label="Connections" className="apple-glass rounded-[26px] p-4">
-                      <div className="flex items-center justify-between gap-2">
-                        <h3 className="text-[11px] font-semibold uppercase tracking-wider text-white/75">Connections · {acceptedConnections.length}</h3>
-                        <button type="button" className="wood-glass-pill-inner rounded-full px-3 py-1 text-xs font-semibold" onClick={() => setShowQuickConnectSheet(true)}>Manage connections</button>
-                      </div>
-                      {acceptedConnections.length > 0 ? (
-                        <ul className="mt-2 divide-y divide-white/10">
-                          {acceptedConnections.map(connection => (
-                            <li key={connection.id} className="flex flex-wrap items-baseline justify-between gap-x-2 py-2">
-                              <span className="text-sm font-semibold">{connection.preferred_name}</span>
-                              <span className="text-xs text-[var(--accent-secondary)]">@{connection.username}</span>
-                              <button type="button" className="text-xs underline" onClick={() => setDisconnecting(connection)}>Disconnect</button>
-                            </li>
-                          ))}
-                        </ul>
-                      ) : <p className="mt-2 text-xs text-white/65">Accepted connections will appear here.</p>}
-                    </section>
-
                     <section aria-label="Live conversations" className="apple-glass space-y-3 rounded-[26px] p-4">
                       <div className="flex items-center justify-between gap-2">
-                        <h3 className="text-xs font-semibold uppercase tracking-wider text-white/75">{activeRooms.length ? `Connected now (${activeRooms.length})` : 'Live conversations'}</h3>
+                        <h3 className="text-xs font-semibold uppercase tracking-wider text-white/75">{liveRoom ? `Live conversation · ${liveMembers.length + 1} people` : 'Live conversations'}</h3>
                         <button type="button" className="wood-glass-pill rounded-full px-3 py-1 text-xs" onClick={() => setShowQuickConnectSheet(true)}>+ Connect</button>
                       </div>
                       {!activeRooms.length && <p className="text-xs text-white/70">Wave to someone nearby and confirm a phone tap together to start a conversation.</p>}
                       {activeRooms.map(room => {
-                        const peer = peers.find(person => person.id === room.peer_id);
                         const seconds = Math.max(0, Math.floor((Date.now() - Date.parse(room.started_at)) / 1000));
                         return <article key={room.session_id} className="red-glass space-y-3 rounded-2xl p-3">
                           <div className="flex items-center gap-3">
-                            <ProfileImage src={peer?.photo} alt="" className="party-avatar size-10 shrink-0 rounded-full object-cover" />
+                            <div className="flex -space-x-1.5">
+                              {liveMembers.slice(0, 4).map(member => <ProfileImage key={member.id}
+                                src={peers.find(peer => peer.id === member.id)?.photo} alt={member.name} className="party-avatar size-8 shrink-0 rounded-full border border-white/35 object-cover" />)}
+                            </div>
                             <div className="min-w-0 flex-1">
-                              <p className="font-semibold">{room.display_name}</p>
+                              <p className="font-semibold">{liveMembers.map(member => member.name).join(", ")}</p>
                               <p className="text-xs text-white/75">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')} · +5 pts/min</p>
                             </div>
                             <button type="button" onClick={() => void actOnConversation(room.peer_id, 'end')} className="theme-crimson-pill rounded-full px-3 py-2 text-xs">End</button>
                           </div>
-                          <button type="button" onClick={() => setPartyPeerId(room.peer_id)} className="theme-cta-btn w-full rounded-full px-3 py-2 text-sm font-semibold">Party Share with {room.display_name}</button>
+                          <button type="button" onClick={() => setPartyRoomId(room.session_id)} className="theme-cta-btn w-full rounded-full px-3 py-2 text-sm font-semibold">Party Share</button>
                         </article>;
                       })}
                     </section>
@@ -4576,6 +4511,8 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
             aria-hidden="true"
             className="pointer-events-none absolute inset-x-0 bottom-0 h-44 z-[115] transition-all duration-500"
             style={{
+              maskImage: activeTab === 'radar' && radarDisplayMode === 'map' && mapCenter
+                ? 'linear-gradient(to top, rgba(0,0,0,.32) 0px, rgba(0,0,0,.38) 14px, #000 22px)' : undefined,
               background:
                 appTheme === 'violet-crimson'
                   ? 'linear-gradient(to top, rgba(76, 79, 206, 0.96) 0%, rgba(64, 67, 178, 0.84) 22%, rgba(52, 54, 158, 0.54) 46%, rgba(36, 38, 96, 0.22) 70%, rgba(24, 25, 48, 0.06) 86%, rgba(20, 21, 24, 0) 100%)'
@@ -4716,7 +4653,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
             </div>
           </nav>
           {activeTab === 'radar' && radarDisplayMode === 'map' && mapCenter && (
-            <div aria-label="Map attribution" className="absolute inset-x-0 bottom-[3px] z-[121] flex justify-center gap-1.5 text-[10px] font-medium leading-none text-white">
+            <div aria-label="Map attribution" className="absolute inset-x-0 bottom-[3px] z-[114] mx-auto flex w-max items-center justify-center gap-1.5 rounded bg-black/75 px-2 py-0.5 text-[10px] font-medium leading-none text-white">
               <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer" className="underline underline-offset-2">© OpenMapTiles</a>
               <span aria-hidden="true">·</span>
               <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="underline underline-offset-2">© OpenStreetMap contributors</a>
@@ -4741,14 +4678,11 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                       className="wood-glass-pill flex w-full items-center gap-2 rounded-2xl p-2 text-left text-sm">
                       <ProfileImage alt="" src={peer.photo} className="size-9 shrink-0 rounded-full object-cover" />
                       <span className="min-w-0 flex-1"><strong>{peer.name}</strong><br/><span className="text-xs text-white/70">@{peer.username}{peer.distanceLabel && ` · ${peer.distanceLabel}`}</span></span>
-                      <span className="text-xs">{room?.session_id ? 'In chat' : room?.waved_back && !room?.waved ? 'Wave back' : 'View'}</span>
+                      <span className="text-xs">{activePeerIds.has(peer.id) ? 'In chat' : room?.waved_back && !room?.waved ? 'Wave back' : liveRoom ? 'Invite' : 'View'}</span>
                     </button>;
                   }) : <p className="text-xs text-white/70">{radarActive ? 'No matching members nearby yet.' : 'Turn on Nearby to see people in range.'}</p>}
                 </div>
-                <ConnectionsPanel client={client} onChange={refreshConnections} onAccepted={name => {
-                  setShowQuickConnectSheet(false);
-                  triggerCelebration(connectionConfirmationSound, name);
-                }} />
+
               </section>
             </div>
           )}
@@ -4772,14 +4706,13 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                   {selectedPeer.icebreakers?.map(card => <div key={card.title} className="wood-glass-pill space-y-1 rounded-2xl p-3">
                     <p className="text-xs font-semibold text-[var(--accent-secondary)]">Top icebreaker · {card.title}</p><p className="text-sm">{card.prompt}</p>
                   </div>)}
-                  <ConversationSteps room={rooms.find(row => row.peer_id === selectedPeer.id)} listening={phoneTap.listening(selectedPeer.id)}
+                  <ConversationSteps room={activePeerIds.has(selectedPeer.id) ? liveRoom : rooms.find(row => row.peer_id === selectedPeer.id)} listening={phoneTap.listening(selectedPeer.id)} inviting={Boolean(liveRoom)}
                     onWave={() => void wave(selectedPeer, rooms.some(row => row.peer_id === selectedPeer.id && row.waved_back))}
                     onTap={() => { prepareConnectionAudio(); void actOnConversation(selectedPeer.id, 'tap'); }}
                     onEnd={() => void actOnConversation(selectedPeer.id, 'end')} />
                   {Number.isFinite(selectedPeer.latitude) && <button type="button" className="wood-glass-pill rounded-full px-3 py-2 text-xs" onClick={() => {
                     setActiveTab('radar'); setRadarDisplayMode('map'); setSelectedPeer(null);
                   }}>Show on map</button>}
-                  {!connectionByUsername.has(selectedPeer.username) && <button type="button" disabled={requestPending} onClick={() => requestNearbyConnection(selectedPeer)} className="wood-glass-pill rounded-full px-3 py-2 text-xs">Send connection request by username</button>}
                 </div>
               </section>
             </div>
@@ -4791,7 +4724,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                 <div className="flex items-center gap-3">
                   <ProfileImage src={wavePeer.photo} alt="" className="size-16 shrink-0 rounded-full border-2 border-[#EF1E5A] object-cover" />
                   <h2 id="wave-heading" className="min-w-0 flex-1 font-editorial text-xl leading-snug">
-                    {incomingWave ? `${wavePeer.name} sent you a wave` : `Wave sent to ${wavePeer.name}`}
+                    {incomingWave ? `${wavePeer.name}${incomingWave.invited_group ? ' invited you to join a live conversation' : ' sent you a wave'}` : `Wave sent to ${wavePeer.name}`}
                   </h2>
                   <button type="button" aria-label="Close wave alert" onClick={closeWave} className="wood-glass-pill grid size-9 shrink-0 place-items-center rounded-full"><X className="size-4" /></button>
                 </div>
@@ -4801,21 +4734,9 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
               </section>
             </div>
           )}
-          {disconnecting && (
-            <div className="absolute inset-0 z-[131] grid place-items-center bg-black/65 p-4">
-              <section role="alertdialog" aria-modal="true" aria-label="Disconnect saved connection" className="apple-glass-strong w-full max-w-sm space-y-4 rounded-3xl p-5">
-                <h2 className="font-editorial text-xl">Disconnect from {disconnecting.preferred_name}?</h2>
-                <p className="text-sm text-white/75">This removes the saved connection and ends any active conversation.</p>
-                <div className="flex justify-end gap-2">
-                  <button type="button" className="wood-glass-pill rounded-full px-3 py-2 text-sm" onClick={() => setDisconnecting(null)}>Cancel</button>
-                  <button type="button" className="theme-crimson-pill rounded-full px-3 py-2 text-sm" onClick={() => void removeConnection(disconnecting)}>Disconnect</button>
-                </div>
-              </section>
-            </div>
-          )}
           {partyRoom && <div className="absolute inset-0 z-[125] flex items-center bg-black/80 p-4 pb-20">
-            <PartyShare key={partyRoom.peer_id} client={client} room={partyRoom} peer={peers.find(peer => peer.id === partyRoom.peer_id)}
-              onAction={(command, args) => conversationAction(partyRoom.peer_id, command, args)} onClose={() => setPartyPeerId(null)} />
+            <PartyShare key={partyRoom.session_id} client={client} room={partyRoom} peers={peers}
+              onAction={(command, args) => conversationAction(partyRoom.peer_id, command, args)} onClose={() => setPartyRoomId(null)} />
           </div>}
 
           {/* ==================== MUTUAL REDEMPTION QR PASS MODAL ==================== */}

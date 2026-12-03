@@ -75,3 +75,17 @@ export function nearbyPinOffsets(peers, center, { width, height }) {
     return [{ peer, ...point, anchor: offset }];
   });
 }
+
+export function visibleStreetTiles(center, { width, height }) {
+  const count = WORLD / TILE_SIZE;
+  const tiles = [];
+  for (let y = Math.max(0, Math.floor((center.y - height / 2) / TILE_SIZE));
+    y < Math.min(count, Math.ceil((center.y + height / 2) / TILE_SIZE)); y++) {
+    for (let x = Math.floor((center.x - width / 2) / TILE_SIZE);
+      x < Math.ceil((center.x + width / 2) / TILE_SIZE); x++) {
+      const tileX = ((x % count) + count) % count;
+      tiles.push({ key: `${x}/${y}`, path: `${MAP_ZOOM}/${tileX}/${y}.png`, x: x * TILE_SIZE - center.x, y: y * TILE_SIZE - center.y });
+    }
+  }
+  return tiles;
+}
