@@ -123,7 +123,7 @@ export function useNearby(client, enabled, position) {
       const fix = latest.current;
       const valid = !document.hidden && Date.now() - fix.timestamp < 25000 && fix.coords.accuracy <= 150;
       const args = valid ? { p_lat: fix.coords.latitude, p_lon: fix.coords.longitude, p_accuracy: fix.coords.accuracy } : offline;
-      queue.current = queue.current.catch(() => {}).then(() => stopped ? null : client.rpc('hellow_nearby', args));
+      queue.current = queue.current.catch(() => {}).then(() => stopped ? null : client.rpc('hellow_nearby_map', args));
       try {
         const result = await queue.current;
         if (stopped || !result) return;
@@ -142,7 +142,7 @@ export function useNearby(client, enabled, position) {
     function visibility() {
       if (!document.hidden) return;
       setPeers(emptyPeers);
-      queue.current = queue.current.catch(() => {}).then(() => client.rpc('hellow_nearby', offline)).catch(() => {});
+      queue.current = queue.current.catch(() => {}).then(() => client.rpc('hellow_nearby_map', offline)).catch(() => {});
     }
     void run();
     document.addEventListener('visibilitychange', visibility);
@@ -152,7 +152,7 @@ export function useNearby(client, enabled, position) {
       setPeers(emptyPeers);
       setStatus('Waiting for location…');
       document.removeEventListener('visibilitychange', visibility);
-      queue.current = queue.current.catch(() => {}).then(() => client.rpc('hellow_nearby', offline)).catch(() => {});
+      queue.current = queue.current.catch(() => {}).then(() => client.rpc('hellow_nearby_map', offline)).catch(() => {});
     };
   }, [client, enabled, ready]);
   return { peers: enabled ? peers : emptyPeers, status };

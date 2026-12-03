@@ -60,3 +60,32 @@ export function updateRewardLocation(drop, coords) {
     distanceLabel: distanceFt < 30 ? `${distanceFt} ft away` : `${distanceMetersRounded}m (${walkMinutes} min)`
   };
 }
+
+// Place approximate coordinates inside the visible map and keep overlapping portraits tappable.
+export function nearbyPinOffsets(peers, center, { width, height }) {
+  const maxX = Math.max(0, width / 2 - 32);
+  const minY = Math.min(0, 240 - height / 2);
+  const maxY = Math.max(0, height / 2 - 140);
+  const points = [{ x: 0, y: 0 }];
+  return peers.flatMap(peer => {
+    const offset = screenOffset(center, project(peer.latitude, peer.longitude));
+    const bound = ({ x, y }) => ({
+      x: Math.min(maxX, Math.max(-maxX, x)),
+      y: Math.min(maxY, Math.max(minY, y))
+    });
+    const target = bound(offset);
+    let point = target;
+    const fits = candidate => points.every(other => Math.abs(candidate.x - other.x) >= 49 || Math.abs(candidate.y - other.y) >= 64);
+    if (!fits(point)) {
+      const candidates = [];
+      for (let y = minY; y <= maxY; y += 65) {
+        for (let x = -maxX; x <= maxX; x += 50) candidates.push({ x, y });
+      }
+      candidates.sort((a, b) => Math.hypot(a.x - target.x, a.y - target.y) - Math.hypot(b.x - target.x, b.y - target.y));
+      point = candidates.find(fits);
+    }
+    if (!point) return [];
+    points.push(point);
+    return [{ peer, ...point }];
+  });
+}

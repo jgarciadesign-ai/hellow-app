@@ -3,7 +3,9 @@ import React, { useState, useRef, useEffect } from 'react';
 import { getRewardOdds, getSocialLevelInfo } from './progression.js';
 import ProfileSetup from './ProfileSetup.jsx';
 import { useLivePosition, useLiveAddress, useNearby } from './liveLocation.js';
-import { project, screenOffset, visibleTiles, updateRewardLocation, distanceMeters } from './liveMap.js';
+import MapPhotoPin from './MapPhotoPin.jsx';
+import { useConnections } from './useConnections.js';
+import { project, screenOffset, visibleTiles, updateRewardLocation, distanceMeters, nearbyPinOffsets } from './liveMap.js';
 import ConnectionsPanel from './ConnectionsPanel.jsx';
 import ContactCard from './ContactCard.jsx';
 import {
@@ -903,7 +905,8 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   const [activeTab, setActiveTab] = useState('radar');
   const [personaHeaderVisible, setPersonaHeaderVisible] = useState(true);
 
-  const [radarActive, setRadarActive] = useState(false);
+  const nearbyPreference = `hellow-nearby:${profile.id}`;
+  const [radarActive, setRadarActive] = useState(() => sessionStorage.getItem(nearbyPreference) === 'on');
   const [radarDisplayMode, setRadarDisplayMode] = useState('map');
   const [carouselIndex, setCarouselIndex] = useState(0);
   const [carouselTouchStartX, setCarouselTouchStartX] = useState(null);
@@ -913,13 +916,16 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   const mapSurface = useRef(null);
   const position = useLivePosition(showAddress || mapLocationEnabled || radarActive, message => triggerToast(message));
   const { address: location, failed: addressFailed } = useLiveAddress(showAddress, position);
+  const { connections, refresh: refreshConnections } = useConnections(client, onRefreshConnections);
+  const acceptedConnections = connections.filter(connection => connection.accepted);
+  const connectionByUsername = new Map(connections.map(connection => [connection.username, connection]));
   const { peers: nearby, status: nearbyStatus } = useNearby(client, radarActive, position);
   const peers = React.useMemo(() => nearby.map(member => ({
     id: member.id, username: member.username, name: member.display_name, venueSpot: member.profession,
-    connectionsCount: member.connections_count, distanceLabel: 'Nearby', icebreakers: []
+    connectionsCount: member.connections_count, distanceLabel: 'Nearby', icebreakers: [],
+    photo: member.avatar_url, crop: member.avatar_crop, latitude: member.map_lat, longitude: member.map_lon
   })), [nearby]);
   const [requestPending, setRequestPending] = useState(false);
-  const [requestedPeers, setRequestedPeers] = useState({});
   const coords = position?.coords;
   const mapCenter = coords ? project(coords.latitude, coords.longitude) : null;
   const tiles = mapCenter ? visibleTiles(mapCenter, mapSize) : [];
@@ -933,18 +939,28 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
     return () => observer.disconnect();
   }, [activeTab, radarDisplayMode]);
 
+  function toggleNearby() {
+    const enabled = !radarActive;
+    if (!enabled) setMapLocationEnabled(true);
+    sessionStorage.setItem(nearbyPreference, enabled ? 'on' : 'off');
+    setRadarActive(enabled);
+    triggerToast(enabled
+      ? 'Nearby is on. Nearby members can see your profile and approximate location.'
+      : 'Nearby is off. Your address stays private.');
+  }
+
   function toggleAddress() {
     if (!showAddress) triggerToast('Your address is private. Turn on Nearby to find other members.');
     setShowAddress(current => !current);
   }
 
   async function requestNearbyConnection(peer) {
-    if (requestPending || requestedPeers[peer.id]) return;
+    if (requestPending || connectionByUsername.has(peer.username)) return;
     setRequestPending(true);
     try {
       const { error } = await client.rpc('request_hellow_connection', { p_username: peer.username });
       if (error) throw error;
-      setRequestedPeers(current => ({ ...current, [peer.id]: true }));
+      await refreshConnections().catch(() => {});
       triggerToast(`Connection request sent to @${peer.username}.`);
     } catch (error) {
       triggerToast(error.message || 'Could not send the connection request.');
@@ -2654,6 +2670,14 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
             transform: translate3d(7px, -3px, 0) rotate(-1.8deg) scale(1.03);
           }
         }
+        @media (prefers-reduced-motion: no-preference) {
+          .map-pin-wiggle { animation: map-pin-wiggle 2.8s ease-in-out infinite; }
+        }
+        @keyframes map-pin-wiggle {
+          0%, 20%, 44%, 100% { transform: rotate(0); }
+          27%, 39% { transform: rotate(-6deg); }
+          33% { transform: rotate(6deg); }
+        }
         .animate-cowatch-float-a {
           animation: coWatchOrbFloatA 5.4s ease-in-out infinite;
         }
@@ -2915,15 +2939,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
               )}
 
               <button
-                onClick={() => {
-                  if (radarActive) setMapLocationEnabled(true);
-                  setRadarActive(!radarActive);
-                  triggerToast(
-                    !radarActive
-                      ? 'Nearby is on. Members within about 150 meters can discover your profile.'
-                      : 'Nearby is off. Your map and address can still follow you privately.'
-                  );
-                }}
+                onClick={toggleNearby}
                 className={`p-2 rounded-full transition-all cursor-pointer ${
                   radarActive
                     ? appTheme === 'violet-crimson'
@@ -3017,10 +3033,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                           Turn on Nearby to find members who are also sharing their proximity.
                         </p>
                         <button
-                          onClick={() => {
-                            setRadarActive(true);
-                            triggerToast('Nearby is on. Members within about 150 meters can discover your profile.');
-                          }}
+                          onClick={toggleNearby}
                           className="px-5 py-2 rounded-full theme-cta-btn text-xs font-semibold cursor-pointer"
                         >
                           Turn on Nearby
@@ -3159,10 +3172,9 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                             }
 
                             const peer = slide.peer;
-                            const isPeerConnected = waveStates[peer.id] === 'confirmed';
+                            const isPeerConnected = Boolean(connectionByUsername.get(peer.username)?.accepted);
                             const peerLevel = getSocialLevelInfo(
-                              peer.connectionsCount +
-                                (isPeerConnected ? 1 : 0)
+                              peer.connectionsCount
                             );
 
                             return (
@@ -3184,7 +3196,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                                   isCenter ? 'brightness-100' : 'brightness-90'
                                 }`}
                               >
-                                <ProfileImage alt={peer.name} className="w-full h-full object-cover object-top" />
+                                <ProfileImage src={peer.photo} alt={peer.name} className="w-full h-full object-cover object-top" style={{ objectPosition: `${peer.crop?.x ?? 50}% ${peer.crop?.y ?? 25}%` }} />
 
                                 {/* Soft Top & Bottom Liquid Glass Refraction Sheen */}
                                 <div
@@ -3334,8 +3346,8 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                         </div>
                       )}
                       {mapCenter && (
-                        <div aria-label="Your location" role="img" className="pointer-events-none absolute left-1/2 top-1/2 z-40 grid size-8 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-2 border-white bg-[var(--accent-primary)] text-white shadow-lg">
-                          <MapPin className="size-4" aria-hidden="true" />
+                        <div aria-label="Your location" role="img" className="pointer-events-none absolute left-1/2 top-1/2 z-40 -translate-x-1/2 -translate-y-full">
+                          <MapPhotoPin photo={profile.avatar_url} crop={profile.avatar_crop} red self />
                         </div>
                       )}
                       <div className="pointer-events-none absolute inset-0">
@@ -3466,17 +3478,26 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                       {mapCenter && (
                         <a className="absolute bottom-[122px] right-3 z-30 rounded bg-white/95 px-1.5 py-0.5 text-[10px] text-black" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a>
                       )}
-                      {radarActive && (
-                        <div className="absolute inset-x-5 top-44 z-50 flex flex-wrap gap-1.5 pointer-events-none">
-                          {visiblePeers.slice(0, 3).map(peer => (
-                            <button key={peer.id} type="button" onClick={() => setSelectedPeer(peer)}
-                              className="pointer-events-auto wood-glass-pill rounded-full px-3 py-1.5 text-xs font-semibold">@{peer.username}</button>
-                          ))}
-                          {!visiblePeers.length && (
-                            <span className="wood-glass-pill rounded-full px-3 py-1.5 text-xs">{nearbyStatus === 'Nearby is on' ? 'No members nearby yet' : nearbyStatus}</span>
-                          )}
-                        </div>
-                      )}
+                      {mapCenter && radarActive && nearbyPinOffsets(visiblePeers, mapCenter, mapSize).map(({ peer, x, y }) => {
+                        const connected = Boolean(connectionByUsername.get(peer.username)?.accepted);
+                        return (
+                          <button key={peer.id} type="button" onClick={() => setSelectedPeer(peer)}
+                            aria-label={`@${peer.username}${connected ? ', connected' : ', nearby'}`}
+                            title={`@${peer.username} · approximate location`}
+                            className="absolute z-50 -translate-x-1/2 -translate-y-full"
+                            style={{ left: `calc(50% + ${x}px)`, top: `calc(50% + ${y}px)` }}>
+                            <MapPhotoPin photo={peer.photo} crop={peer.crop} red={connected} wiggle={connected} />
+                          </button>
+                        );
+                      })}
+                      <div className="pointer-events-none absolute inset-x-5 top-44 z-50 flex justify-end">
+                        <button type="button" onClick={toggleNearby} aria-pressed={radarActive}
+                          className="pointer-events-auto rounded-full bg-[#181825]/90 px-3 py-1.5 text-xs font-semibold shadow">
+                          {radarActive
+                            ? (nearbyStatus === 'Nearby is on' ? `Nearby on · ${visiblePeers.length} found` : nearbyStatus)
+                            : 'Turn on Nearby'}
+                        </button>
+                      </div>
                       {/* Floating Daily Signal Opens & 1x/Day Area Scan Pill above Bottom Menu */}
                       {mapCenter && (
                         <div className="absolute inset-x-4 bottom-[86px] z-30 flex items-center justify-between gap-2 pointer-events-none">
@@ -3578,7 +3599,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
 
                 {/* Elevated Identity Over Portrait Fade + Level Meter on Dark Background */}
                 <div className="relative z-20 -mt-32 space-y-3.5 px-1">
-                  <div>
+                  <div className="flex flex-wrap items-center gap-2">
                     {showAddress ? (
                       <div className="inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 rounded-2xl px-3 py-2 wood-glass-pill">
                         <MapPin className="h-3.5 w-3.5 shrink-0 text-[#EF1E5A]" aria-hidden="true" />
@@ -3594,6 +3615,10 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                         Show my address
                       </button>
                     )}
+                    <button type="button" aria-pressed={radarActive} onClick={toggleNearby}
+                      className="wood-glass-pill rounded-full px-3 py-2 text-[11px] font-semibold">
+                      {radarActive ? 'Nearby on' : 'Turn on Nearby'}
+                    </button>
                   </div>
 
                   <div className="apple-glass-strong rounded-[26px] p-4 space-y-2.5">
@@ -3649,6 +3674,23 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                         </div>
                       );
                     })()}
+
+                    <section aria-label="Connections" className="apple-glass rounded-[26px] p-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="text-[11px] font-semibold uppercase tracking-wider text-white/75">Connections · {acceptedConnections.length}</h3>
+                        <button type="button" className="wood-glass-pill-inner rounded-full px-3 py-1 text-xs font-semibold" onClick={() => setShowQuickConnectSheet(true)}>Manage connections</button>
+                      </div>
+                      {acceptedConnections.length > 0 ? (
+                        <ul className="mt-2 divide-y divide-white/10">
+                          {acceptedConnections.map(connection => (
+                            <li key={connection.id} className="flex flex-wrap items-baseline justify-between gap-x-2 py-2">
+                              <span className="text-sm font-semibold">{connection.preferred_name}</span>
+                              <span className="text-xs text-[var(--accent-secondary)]">@{connection.username}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : <p className="mt-2 text-xs text-white/65">Accepted connections will appear here.</p>}
+                    </section>
 
                     {/* Active Connected Conversations & Share Screen Block */}
                     {(() => {
@@ -4730,7 +4772,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                   <h2 id="connections-heading" className="text-lg font-semibold">Connections</h2>
                   <button type="button" aria-label="Close connection requests" onClick={() => setShowQuickConnectSheet(false)}><X className="size-5" /></button>
                 </div>
-                <ConnectionsPanel client={client} onChange={onRefreshConnections} onAccepted={name => {
+                <ConnectionsPanel client={client} onChange={refreshConnections} onAccepted={name => {
                   setShowQuickConnectSheet(false);
                   triggerCelebration(connectionConfirmationSound, name);
                 }} />
@@ -4749,8 +4791,11 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                   </div>
                   <button type="button" aria-label="Close nearby profile" className="h-fit rounded-full wood-glass-pill p-2" onClick={() => setSelectedPeer(null)}><X className="size-4" /></button>
                 </div>
-                <button type="button" disabled={requestPending || requestedPeers[selectedPeer.id]} onClick={() => requestNearbyConnection(selectedPeer)} className="theme-cta-btn mt-5 w-full rounded-full px-4 py-2.5 text-sm font-semibold disabled:opacity-60">
-                  {requestedPeers[selectedPeer.id] ? 'Request sent' : requestPending ? 'Sending…' : 'Send connection request'}
+                <button type="button" disabled={requestPending || connectionByUsername.has(selectedPeer.username)} onClick={() => requestNearbyConnection(selectedPeer)} className="theme-cta-btn mt-5 w-full rounded-full px-4 py-2.5 text-sm font-semibold disabled:opacity-60">
+                  {connectionByUsername.get(selectedPeer.username)?.accepted ? 'Connected'
+                    : connectionByUsername.get(selectedPeer.username)?.incoming ? 'Incoming request · open Connections to respond'
+                    : connectionByUsername.has(selectedPeer.username) ? 'Request sent'
+                    : requestPending ? 'Sending…' : 'Send connection request'}
                 </button>
               </section>
             </div>
