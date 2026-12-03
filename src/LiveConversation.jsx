@@ -56,43 +56,66 @@ export function useLiveConversations(client, memberId, { onStarted, onPoints }) 
   return { rows, action: async (...args) => { await action(...args); await refresh().catch(() => {}); } };
 }
 
-export function ConversationSteps({ room, onAction, prepareAudio }) {
-  const [armed, setArmed] = useState(false);
-  const onActionRef = useRef(onAction);
-  useEffect(() => { onActionRef.current = onAction; }, [onAction]);
-  const canTap = room?.waved && room?.waved_back && !room?.session_id;
+export function usePhoneTap(rooms, sendTap) {
+  const [peerId, setPeerId] = useState(null);
+  const [mode, setMode] = useState('manual');
+  const send = useRef(sendTap);
+  const pending = useRef(false);
+  useEffect(() => { send.current = sendTap; }, [sendTap]);
+
+  function arm(id) {
+    setPeerId(id);
+    const motion = window.DeviceMotionEvent;
+    if (!motion) return;
+    try {
+      const permission = motion.requestPermission ? motion.requestPermission() : Promise.resolve('granted');
+      void permission.then(result => setMode(result === 'granted' ? 'motion' : 'manual')).catch(() => setMode('manual'));
+    } catch { setMode('manual'); }
+  }
+
+  const room = rooms.find(row => row.peer_id === peerId);
+  const waiting = Boolean(room?.waved && room?.waved_back && !room?.session_id && !room?.tapped);
   useEffect(() => {
-    if (!armed || !canTap || room.tapped) return;
-    let sensed = false;
+    if (!waiting || mode !== 'motion') return;
+    let previousMagnitude = null;
     function motion(event) {
-      const { x, y, z } = event.acceleration || {};
-      if (sensed || Math.hypot(x || 0, y || 0, z || 0) < 13) return;
-      sensed = true;
-      setArmed(false);
-      void onActionRef.current('tap');
+      if (pending.current || document.hidden) return;
+      const linear = event.acceleration;
+      const gravity = event.accelerationIncludingGravity;
+      if (linear?.x == null && gravity?.x == null) return;
+      const magnitude = gravity && Math.hypot(gravity.x || 0, gravity.y || 0, gravity.z || 0);
+      const impulse = linear?.x != null
+        ? Math.hypot(linear.x || 0, linear.y || 0, linear.z || 0)
+        : Math.abs(magnitude - (previousMagnitude ?? magnitude));
+      previousMagnitude = magnitude;
+      if (impulse < 13) return;
+      pending.current = true;
+      void Promise.resolve(send.current(peerId)).finally(() => { pending.current = false; });
     }
     window.addEventListener('devicemotion', motion);
     return () => window.removeEventListener('devicemotion', motion);
-  }, [armed, canTap, room?.tapped]);
+  }, [waiting, mode, peerId]);
 
-  if (room?.session_id) return <p className="rounded-xl red-glass px-3 py-2 text-sm">Connected now</p>;
-  if (canTap) return (
+  return { arm, listening: id => peerId === id && mode === 'motion' };
+}
+
+export function ConversationSteps({ room, listening, onWave, onTap, onEnd }) {
+  const [showFallback, setShowFallback] = useState(false);
+  if (room?.session_id) return <div className="red-glass flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-sm">
+    <span>Connected now</span>
+    <button type="button" className="wood-glass-pill rounded-full px-3 py-1.5 text-xs font-semibold" onClick={onEnd}>End conversation</button>
+  </div>;
+  if (room?.waved && room?.waved_back) return (
     <div className="space-y-2">
-      <p className="text-xs text-white/75">Stay within 25 feet. Tap the phones together with motion enabled, or tap Confirm on both screens within 15 seconds.</p>
-      {room.tapped ? <p role="status" className="text-sm">Waiting for their tap…</p> : (
-        <div className="flex flex-wrap gap-2">
-          {'DeviceMotionEvent' in window && <button type="button" className="wood-glass-pill rounded-full px-3 py-2 text-xs" onClick={async () => {
-            prepareAudio();
-            try {
-              if (!DeviceMotionEvent.requestPermission || await DeviceMotionEvent.requestPermission() === 'granted') setArmed(true);
-            } catch { setArmed(false); }
-          }}>{armed ? 'Listening for phone tap' : 'Enable phone tap'}</button>}
-          <button type="button" className="theme-cta-btn rounded-full px-3 py-2 text-xs font-semibold" onClick={() => { prepareAudio(); void onAction('tap'); }}>Confirm tap</button>
-        </div>
-      )}
+      {room.tapped ? <p role="status" className="text-sm">Waiting for their tap…</p> : <>
+        <p role="status" className="text-sm">{listening ? 'Tap the tops of your phones together.' : 'Both waves received. Stay within 25 feet.'}</p>
+        {listening && !showFallback
+          ? <button type="button" className="text-xs underline" onClick={() => setShowFallback(true)}>Use an on-screen tap instead</button>
+          : <button type="button" className="theme-cta-btn rounded-full px-3 py-2 text-xs font-semibold" onClick={onTap}>Confirm tap</button>}
+      </>}
     </div>
   );
-  return <button type="button" className="theme-cta-btn rounded-full px-4 py-2 text-sm font-semibold" onClick={() => { prepareAudio(); void onAction('wave'); }}>
+  return <button type="button" className="theme-cta-btn rounded-full px-4 py-2 text-sm font-semibold" onClick={onWave}>
     {room?.waved_back ? 'Wave back' : room?.waved ? 'Wave again' : 'Send a wave'}
   </button>;
 }

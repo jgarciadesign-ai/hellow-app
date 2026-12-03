@@ -3,7 +3,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { getRewardOdds, getSocialLevelInfo } from './progression.js';
 import ProfileSetup from './ProfileSetup.jsx';
 import { useLivePosition, useLiveAddress, useNearby } from './liveLocation.js';
-import { ConversationSteps, PartyShare, useLiveConversations } from './LiveConversation.jsx';
+import { ConversationSteps, PartyShare, useLiveConversations, usePhoneTap } from './LiveConversation.jsx';
 import MapPhotoPin from './MapPhotoPin.jsx';
 import { useConnections } from './useConnections.js';
 import { project, screenOffset, updateRewardLocation, distanceMeters, nearbyPinOffsets } from './liveMap.js';
@@ -927,7 +927,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   const peers = React.useMemo(() => nearby.map(member => ({
     id: member.id, username: member.username, name: member.display_name, venueSpot: member.profession,
     connectionsCount: member.connections_count,
-    distanceLabel: member.approximate_feet ? `About ${member.approximate_feet} ft away` : 'Very close',
+    distanceLabel: member.approximate_feet ? `About ${member.approximate_feet} ft away` : 'Within about 5 ft',
     icebreakers: member.icebreaker_prompt ? [{ title: member.icebreaker_title, prompt: member.icebreaker_prompt }] : [],
     photo: member.avatar_url, crop: member.avatar_crop, latitude: member.map_lat, longitude: member.map_lon
   })), [nearby]);
@@ -937,10 +937,15 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
 
   const [partyPeerId, setPartyPeerId] = useState(null);
   const [nearbySearch, setNearbySearch] = useState('');
+  const [outgoingWave, setOutgoingWave] = useState(null);
+  const [dismissedWaves, setDismissedWaves] = useState([]);
+  const [wavePending, setWavePending] = useState(false);
+  const [disconnecting, setDisconnecting] = useState(null);
   const lastServerPoints = useRef(profile.points);
   const { rows: rooms, action: conversationAction } = useLiveConversations(client, profile.id, {
     onStarted: room => {
       setSelectedPeer(null);
+      setOutgoingWave(null);
       setShowQuickConnectSheet(false);
       setActiveTab('persona');
       triggerCelebration(connectionConfirmationSound, room.display_name, true);
@@ -972,11 +977,58 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   async function actOnConversation(peerId, command) {
     try {
       await conversationAction(peerId, command);
-      if (command === 'wave') triggerToast('Wave sent.');
       if (command === 'end') triggerToast('Conversation ended.');
     } catch (error) {
       triggerToast(error.message || 'Could not update the conversation.');
     }
+  }
+
+  const phoneTap = usePhoneTap(rooms, id => actOnConversation(id, 'tap'));
+  const incomingWave = rooms.find(room => room.waved_back && !room.waved && !room.session_id && !dismissedWaves.includes(room.peer_id));
+  const wavePeer = incomingWave
+    ? peers.find(peer => peer.id === incomingWave.peer_id) || { id: incomingWave.peer_id, name: incomingWave.display_name, username: incomingWave.username }
+    : outgoingWave && !rooms.some(room => room.peer_id === outgoingWave.id && room.waved_back) ? outgoingWave : null;
+
+  useEffect(() => {
+    setDismissedWaves(current => {
+      const remaining = current.filter(id => rooms.some(room => room.peer_id === id && room.waved_back && !room.waved));
+      return remaining.length === current.length ? current : remaining;
+    });
+    if (outgoingWave && rooms.some(room => room.peer_id === outgoingWave.id && room.waved_back)) setOutgoingWave(null);
+  }, [rooms, outgoingWave]);
+
+  function closeWave() {
+    if (incomingWave) setDismissedWaves(current => [...current, incomingWave.peer_id]);
+    else setOutgoingWave(null);
+  }
+
+  async function wave(peer, back = false) {
+    if (wavePending) return;
+    prepareConnectionAudio();
+    phoneTap.arm(peer.id);
+    setWavePending(true);
+    try {
+      await conversationAction(peer.id, 'wave');
+      setSelectedPeer(peer);
+      if (back) {
+        setDismissedWaves(current => [...current, peer.id]);
+        setOutgoingWave(null);
+      } else {
+        setOutgoingWave(peer);
+      }
+    } catch (error) {
+      triggerToast(error.message || 'Could not send the wave.');
+    } finally {
+      setWavePending(false);
+    }
+  }
+
+  async function removeConnection(connection) {
+    const { error } = await client.rpc('remove_hellow_connection', { p_id: connection.id });
+    if (error) { triggerToast(error.message || 'Could not remove this connection.'); return; }
+    setDisconnecting(null);
+    await refreshConnections().catch(() => {});
+    triggerToast(`Disconnected from @${connection.username}.`);
   }
 
   const nearbyOptions = [...peers, ...rooms.filter(room => !peers.some(peer => peer.id === room.peer_id))
@@ -2749,7 +2801,6 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
           27%, 39% { transform: rotate(-6deg); }
           33% { transform: rotate(6deg); }
         }
-        .hellow-open-map .maplibregl-ctrl-bottom-right { bottom: 124px; right: 10px; }
         @media (prefers-reduced-motion: no-preference) {
           .party-avatar { animation: party-avatar-drift 4s ease-in-out infinite; }
         }
@@ -3553,16 +3604,27 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                             })}
 
                       </div>
-                      {mapCenter && radarActive && nearbyPinOffsets(visiblePeers, mapCenter, mapSize).map(({ peer, x, y }) => {
+                      {mapCenter && radarActive && nearbyPinOffsets(visiblePeers, mapCenter, mapSize).map(({ peer, x, y, anchor }) => {
                         const connected = Boolean(connectionByUsername.get(peer.username)?.accepted || activeRooms.some(room => room.peer_id === peer.id));
                         return (
-                          <button key={peer.id} type="button" onClick={() => setSelectedPeer(peer)}
-                            aria-label={`@${peer.username}${connected ? ', connected' : ', nearby'}`}
-                            title={`@${peer.username} · approximate location`}
-                            className="absolute z-50 -translate-x-1/2 -translate-y-full"
-                            style={{ left: `calc(50% + ${x}px)`, top: `calc(50% + ${y}px)` }}>
-                            <MapPhotoPin photo={peer.photo} crop={peer.crop} red={connected} wiggle={connected} />
-                          </button>
+                          <React.Fragment key={peer.id}>
+                            {Math.hypot(x - anchor.x, y - anchor.y) > 3 && (
+                              <svg aria-hidden="true" className="pointer-events-none absolute inset-0 z-[39] size-full">
+                                <line x1={mapSize.width / 2 + anchor.x} y1={mapSize.height / 2 + anchor.y}
+                                  x2={mapSize.width / 2 + x} y2={mapSize.height / 2 + y}
+                                  stroke={connected ? '#EF1E5A' : '#746DFF'} strokeWidth="2" strokeDasharray="3 3" />
+                                <circle cx={mapSize.width / 2 + anchor.x} cy={mapSize.height / 2 + anchor.y}
+                                  r="4" fill={connected ? '#EF1E5A' : '#746DFF'} stroke="white" />
+                              </svg>
+                            )}
+                            <button type="button" onClick={() => setSelectedPeer(peer)}
+                              aria-label={`@${peer.username}${connected ? ', connected' : ', nearby'}`}
+                              title={`@${peer.username} · approximate location`}
+                              className="absolute z-50 -translate-x-1/2 -translate-y-full"
+                              style={{ left: `calc(50% + ${x}px)`, top: `calc(50% + ${y}px)` }}>
+                              <MapPhotoPin photo={peer.photo} crop={peer.crop} red={connected} wiggle={connected} />
+                            </button>
+                          </React.Fragment>
                         );
                       })}
                       <div className="pointer-events-none absolute inset-x-5 top-44 z-50 flex justify-end">
@@ -3760,6 +3822,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                             <li key={connection.id} className="flex flex-wrap items-baseline justify-between gap-x-2 py-2">
                               <span className="text-sm font-semibold">{connection.preferred_name}</span>
                               <span className="text-xs text-[var(--accent-secondary)]">@{connection.username}</span>
+                              <button type="button" className="text-xs underline" onClick={() => setDisconnecting(connection)}>Disconnect</button>
                             </li>
                           ))}
                         </ul>
@@ -4652,6 +4715,14 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
               })}
             </div>
           </nav>
+          {activeTab === 'radar' && radarDisplayMode === 'map' && mapCenter && (
+            <div aria-label="Map attribution" className="absolute inset-x-0 bottom-[3px] z-[121] flex justify-center gap-1.5 text-[10px] font-medium leading-none text-white">
+              <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer" className="underline underline-offset-2">© OpenMapTiles</a>
+              <span aria-hidden="true">·</span>
+              <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="underline underline-offset-2">© OpenStreetMap contributors</a>
+            </div>
+          )}
+
 
           {/* ==================== QUICK CONNECT / ADD PEOPLE TO CONVERSATION SHEET ==================== */}
           {showQuickConnectSheet && (
@@ -4691,22 +4762,57 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                   <div className="absolute inset-x-4 bottom-4">
                     <p className="text-xs font-semibold text-[var(--accent-secondary)]">@{selectedPeer.username}</p>
                     <h2 className="font-editorial text-3xl">{selectedPeer.name}</h2>
-                    <p className="text-sm text-white/75">{[selectedPeer.venueSpot, selectedPeer.distanceLabel].filter(Boolean).join(' · ')}</p>
+                    <p className="text-sm text-white/75">{selectedPeer.venueSpot}</p>
                   </div>
-                  <button type="button" aria-label="Close nearby profile" className="absolute right-3 top-3 rounded-full wood-glass-pill p-2" onClick={() => setSelectedPeer(null)}><X className="size-4" /></button>
+                  <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex justify-end p-3">
+                    <button type="button" aria-label="Close nearby profile" className="pointer-events-auto grid size-11 place-items-center rounded-full border border-white/35 bg-black/55 text-white backdrop-blur-md" onClick={() => setSelectedPeer(null)}><X className="size-5" /></button>
+                  </div>
                 </div>
                 <div className="space-y-3 p-4">
                   {selectedPeer.icebreakers?.map(card => <div key={card.title} className="wood-glass-pill space-y-1 rounded-2xl p-3">
                     <p className="text-xs font-semibold text-[var(--accent-secondary)]">Top icebreaker · {card.title}</p><p className="text-sm">{card.prompt}</p>
                   </div>)}
-                  <ConversationSteps room={rooms.find(row => row.peer_id === selectedPeer.id)} prepareAudio={prepareConnectionAudio}
-                    onAction={command => actOnConversation(selectedPeer.id, command)} />
+                  <ConversationSteps room={rooms.find(row => row.peer_id === selectedPeer.id)} listening={phoneTap.listening(selectedPeer.id)}
+                    onWave={() => void wave(selectedPeer, rooms.some(row => row.peer_id === selectedPeer.id && row.waved_back))}
+                    onTap={() => { prepareConnectionAudio(); void actOnConversation(selectedPeer.id, 'tap'); }}
+                    onEnd={() => void actOnConversation(selectedPeer.id, 'end')} />
+                  {Number.isFinite(selectedPeer.latitude) && <button type="button" className="wood-glass-pill rounded-full px-3 py-2 text-xs" onClick={() => {
+                    setActiveTab('radar'); setRadarDisplayMode('map'); setSelectedPeer(null);
+                  }}>Show on map</button>}
                   {!connectionByUsername.has(selectedPeer.username) && <button type="button" disabled={requestPending} onClick={() => requestNearbyConnection(selectedPeer)} className="wood-glass-pill rounded-full px-3 py-2 text-xs">Send connection request by username</button>}
                 </div>
               </section>
             </div>
           )}
 
+          {wavePeer && (
+            <div className="absolute inset-0 z-[130] grid place-items-center bg-black/45 px-4 pb-24">
+              <section role="alertdialog" aria-modal="true" aria-labelledby="wave-heading" className="apple-glass-strong w-full max-w-sm space-y-4 rounded-[28px] border border-white/30 p-5 shadow-2xl">
+                <div className="flex items-center gap-3">
+                  <ProfileImage src={wavePeer.photo} alt="" className="size-16 shrink-0 rounded-full border-2 border-[#EF1E5A] object-cover" />
+                  <h2 id="wave-heading" className="min-w-0 flex-1 font-editorial text-xl leading-snug">
+                    {incomingWave ? `${wavePeer.name} sent you a wave` : `Wave sent to ${wavePeer.name}`}
+                  </h2>
+                  <button type="button" aria-label="Close wave alert" onClick={closeWave} className="wood-glass-pill grid size-9 shrink-0 place-items-center rounded-full"><X className="size-4" /></button>
+                </div>
+                {incomingWave
+                  ? <button type="button" disabled={wavePending} className="theme-cta-btn w-full rounded-full px-4 py-3 text-sm font-semibold" onClick={() => void wave(wavePeer, true)}>Wave back</button>
+                  : <p role="status" className="text-sm text-white/75">Waiting for {wavePeer.name} to wave back.</p>}
+              </section>
+            </div>
+          )}
+          {disconnecting && (
+            <div className="absolute inset-0 z-[131] grid place-items-center bg-black/65 p-4">
+              <section role="alertdialog" aria-modal="true" aria-label="Disconnect saved connection" className="apple-glass-strong w-full max-w-sm space-y-4 rounded-3xl p-5">
+                <h2 className="font-editorial text-xl">Disconnect from {disconnecting.preferred_name}?</h2>
+                <p className="text-sm text-white/75">This removes the saved connection and ends any active conversation.</p>
+                <div className="flex justify-end gap-2">
+                  <button type="button" className="wood-glass-pill rounded-full px-3 py-2 text-sm" onClick={() => setDisconnecting(null)}>Cancel</button>
+                  <button type="button" className="theme-crimson-pill rounded-full px-3 py-2 text-sm" onClick={() => void removeConnection(disconnecting)}>Disconnect</button>
+                </div>
+              </section>
+            </div>
+          )}
           {partyRoom && <div className="absolute inset-0 z-[125] flex items-center bg-black/80 p-4 pb-20">
             <PartyShare key={partyRoom.peer_id} client={client} room={partyRoom} peer={peers.find(peer => peer.id === partyRoom.peer_id)}
               onAction={(command, args) => conversationAction(partyRoom.peer_id, command, args)} onClose={() => setPartyPeerId(null)} />

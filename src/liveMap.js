@@ -72,6 +72,6 @@ export function nearbyPinOffsets(peers, center, { width, height }) {
     }
     if (!point) return [];
     points.push(point);
-    return [{ peer, ...point }];
+    return [{ peer, ...point, anchor: offset }];
   });
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Map as MapLibreMap, AttributionControl, setWorkerUrl } from 'maplibre-gl';
+import { Map as MapLibreMap, setWorkerUrl } from 'maplibre-gl';
 import { getPosition } from 'suncalc';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -30,7 +30,6 @@ export default function OpenFreeMap({ coords }) {
         renderWorldCopies: false
       });
       map.current = instance;
-      instance.addControl(new AttributionControl({ compact: false }), 'bottom-right');
       instance.on('error', () => {
         if (!instance.loaded()) setUnavailable(true);
       });
