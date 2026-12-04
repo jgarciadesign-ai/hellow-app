@@ -4,14 +4,14 @@ export const REWARD_REACH_FEET = 25;
 const FEET_PER_METER = 3.28084;
 const REWARD_FIX_MAX_AGE = 55000;
 
-export function rewardReach(target, fix, now = Date.now()) {
+export function rewardReach(target, fix, now = Date.now(), reachFeet = REWARD_REACH_FEET) {
   if (!target || !fix || !Number.isFinite(fix.timestamp) || now - fix.timestamp >= REWARD_FIX_MAX_AGE) return 'waiting';
   const { accuracy } = fix.coords;
   if (!Number.isFinite(accuracy) || accuracy < 0 || accuracy > 120) return 'accuracy';
 
   // Give GPS drift a small allowance without treating its whole uncertainty circle as in range.
   const tolerance = Math.min(4, accuracy * 0.35);
-  return distanceMeters(fix.coords, target) <= REWARD_REACH_FEET / FEET_PER_METER + tolerance ? 'ready' : 'distance';
+  return distanceMeters(fix.coords, target) <= reachFeet / FEET_PER_METER + (reachFeet === REWARD_REACH_FEET ? tolerance : 0) ? 'ready' : 'distance';
 }
 
 const pointRewards = [

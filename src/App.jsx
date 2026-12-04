@@ -1,4 +1,6 @@
-import { AffiliateOfferCard, useAffiliateRewards } from './AffiliateReward.jsx';
+import { NearbyProfileFrame, SponsorMarker, SponsorProfile, useSponsors } from './Sponsors.jsx';
+import InternalEvents, { InterestPicker, useInterests } from './InternalEvents.jsx';
+import { SignalRedemption, useAffiliateRewards } from './AffiliateReward.jsx';
 import LevelBadge from './LevelBadge.jsx';
 import React, { useState, useRef, useEffect } from 'react';
 import { getRewardOdds, getSocialLevelInfo } from './progression.js';
@@ -51,7 +53,6 @@ import {
   ShoppingBag,
   Plane,
   Wrench,
-  ShieldAlert,
   Sparkle
 } from 'lucide-react';
 // "Dawn Logo" by KRNBEATZ, via Pixabay.
@@ -74,433 +75,7 @@ function ProfileImage({ src, alt, className, style }) {
   );
 }
 
-// Impact.com Partner Promotions, Promo Codes & Catalog Deals (Coarse Signals -> Full Reveal at Catch)
-const IMPACT_SIGNAL_DROPS_POOL = [
-  {
-    promoId: 'imp-promo-901',
-    category: 'Food & Drink',
-    categoryConfidence: 'Likely Food & Drink • 88% certainty',
-    rarity: 'Rare',
-    discountPct: 50,
-    fuzzyValueBand: '$5–$10 value',
-    timeLeftLabel: '2h 40m left',
-    redemptionType: 'In-Store Visit',
-    brandTier: 'National Chain',
-    payoffLabel: 'Worth ~2.5x your walk',
-    isExpiredOnArrival: false,
-    actualBrand: "Dunkin'",
-    actualTitle: 'Free Signature Latte + Hash Browns',
-    actualSubtitle: 'Impact.com Partner Deal • Salem St & Medford Sq',
-    code: 'DD-IMP-50',
-    emoji: '☕'
-  },
-  {
-    promoId: 'imp-promo-902',
-    category: 'Retail',
-    categoryConfidence: 'Likely Retail • 82% certainty',
-    rarity: 'Epic',
-    discountPct: 40,
-    fuzzyValueBand: '$20–$35 value',
-    timeLeftLabel: '5h 15m left',
-    redemptionType: 'Promo Code',
-    brandTier: 'National Chain',
-    payoffLabel: 'Worth ~4x your walk',
-    isExpiredOnArrival: false,
-    actualBrand: 'Nike / REI Partner Catalog',
-    actualTitle: '$25 Off Running & Outdoor Gear',
-    actualSubtitle: 'Impact.com Catalog ItemSearch Deal',
-    code: 'GEAR-IMP-25',
-    emoji: '👟'
-  },
-  {
-    promoId: 'imp-promo-903',
-    category: 'Travel',
-    categoryConfidence: 'Likely Travel & Rides • 91% certainty',
-    rarity: 'Rare',
-    discountPct: 35,
-    fuzzyValueBand: '$10–$18 value',
-    timeLeftLabel: '1h 20m left',
-    redemptionType: 'Promo Code',
-    brandTier: 'National Chain',
-    payoffLabel: 'Worth ~3x your walk',
-    isExpiredOnArrival: false,
-    actualBrand: 'Uber Rides',
-    actualTitle: '$15 Off Evening Ride Credit',
-    actualSubtitle: 'Impact.com Limited-Time Transit Promo',
-    code: 'UBR-IMP-15',
-    emoji: '🚗'
-  },
-  {
-    promoId: 'imp-promo-904',
-    category: 'Services',
-    categoryConfidence: 'Likely Local Services • 79% certainty',
-    rarity: 'Common',
-    discountPct: 25,
-    fuzzyValueBand: '$4–$9 value',
-    timeLeftLabel: '45m left',
-    redemptionType: 'Online Purchase',
-    brandTier: 'Local',
-    payoffLabel: 'Worth ~1.8x your walk',
-    isExpiredOnArrival: true,
-    actualBrand: 'Medford Express Dry Clean & Tailoring',
-    actualTitle: '25% Off Same-Day Garment Care',
-    actualSubtitle: 'Flash inventory just claimed by another walker',
-    code: 'CLN-IMP-25',
-    emoji: '🧥'
-  },
-  {
-    promoId: 'imp-promo-905',
-    category: 'Food & Drink',
-    categoryConfidence: 'Likely Food & Drink • 94% certainty',
-    rarity: 'Epic',
-    discountPct: 60,
-    fuzzyValueBand: '$15–$25 value',
-    timeLeftLabel: '3h 50m left',
-    redemptionType: 'Promo Code',
-    brandTier: 'Local',
-    payoffLabel: 'Worth ~3.5x your walk',
-    isExpiredOnArrival: false,
-    actualBrand: 'Cafe Luna & Medford Artisans',
-    actualTitle: '$20 Bistro & Pour-Over Tasting Credit',
-    actualSubtitle: 'Impact.com Local Partner Promotion',
-    code: 'LUNA-IMP-20',
-    emoji: '🥐'
-  }
-];
-
-function generateImpactSignalDrops(seedOffset = 0, level = 1) {
-  // Spawn 3 tiered-distance Partner Signal Beacons:
-  // 0: Open Point (4 ft away — within the 5 ft open threshold)
-  // 1: Mid-Range (~40m / 130 ft away - reveals Category + Rarity glow)
-  // 2: Near the outside edge of the search area.
-  const presets = [
-    { distanceFt: 4, distanceMeters: 1, walkMins: 0, radiusPct: 3.1, baseAngle: 35 },
-    { distanceFt: 130, distanceMeters: 40, walkMins: 1, radiusPct: 14.5, baseAngle: 215 },
-    { distanceFt: 780, distanceMeters: 238, walkMins: 3, radiusPct: 30.5, baseAngle: 315 }
-  ];
-
-  const odds = getRewardOdds(level);
-  return presets.map((preset, idx) => {
-    const roll = Math.random() * 100;
-    const rarity = roll < odds.Epic ? 'Epic' : roll < odds.Epic + odds.Rare ? 'Rare' : 'Common';
-    const pool = IMPACT_SIGNAL_DROPS_POOL.filter(option => option.rarity === rarity);
-    const signal = pool[(seedOffset + idx) % pool.length];
-    const angle = (preset.baseAngle + seedOffset * 47) * (Math.PI / 180);
-
-    return {
-      id: `imp-drop-${seedOffset}-${idx}-${Date.now()}`,
-      distanceFt: preset.distanceFt,
-      distanceMeters: preset.distanceMeters,
-      distanceLabel:
-        preset.distanceFt <= REWARD_REACH_FEET
-          ? `${preset.distanceFt} ft away`
-          : `${preset.distanceMeters}m (${preset.walkMins} min)`,
-      walkMinutes: preset.walkMins,
-      mapCoord: {
-        x: Math.max(12, Math.min(88, Number((50 + Math.cos(angle) * preset.radiusPct).toFixed(1)))),
-        y: Math.max(15, Math.min(83, Number((47 + Math.sin(angle) * preset.radiusPct).toFixed(1))))
-      },
-      inspected: false,
-      caught: false,
-      signal
-    };
-  });
-}
-
-const REWARD_PARTNERS = [
-  {
-    id: 'dunkin-medford',
-    partner: "Dunkin'",
-    tagline: 'America Runs on Dunkin’ • Medford Sq',
-    offer: '2-for-1 Iced Signature Lattes + 2 Donuts',
-    description: 'Valid when two HELLOW connections redeem together at the Salem St counter.',
-    pointsCost: 120,
-    distance: '140 ft away',
-    category: 'Coffee & Bakery',
-    badge: 'Most Popular',
-    brandType: 'dunkin'
-  },
-  {
-    id: 'grubhub-credit',
-    partner: 'Grubhub',
-    tagline: 'Shared Table Delivery & Pickup Perk',
-    offer: '$15 Shared Table Dining Credit',
-    description: 'Instant promo voucher for split lunch or dinner orders after a verified Hello.',
-    pointsCost: 220,
-    distance: 'Instant Digital Code',
-    category: 'Dining & Delivery',
-    badge: 'Partner Perk',
-    brandType: 'grubhub'
-  },
-  {
-    id: 'cafe-luna',
-    partner: 'Cafe Luna',
-    tagline: 'Artisan Espresso & Pour-Over Bar',
-    offer: '2-for-1 Pour-Over Flight & Croissants',
-    description: 'Sit down together and redeem your mutual handshake code at the bar.',
-    pointsCost: 150,
-    distance: '110 ft away',
-    category: 'Coffee & Bakery',
-    badge: 'Local Partner',
-    brandType: 'cafeluna'
-  },
-  {
-    id: 'chevalier-lounge',
-    partner: 'Chevalier Theatre Lounge',
-    tagline: 'Historic Medford Square Stage & Lobby',
-    offer: '25% Off Pre-Show Drinks & Tapas',
-    description: 'Unlocked automatically for festival & event attendees within 0.5 mi.',
-    pointsCost: 280,
-    distance: '380 ft away',
-    category: 'Festivals & Events',
-    badge: 'Event Exclusive',
-    brandType: 'chevalier'
-  }
-];
-
-const REWARD_SPONSORED_ADS = [
-  {
-    id: 'ad-openai-business',
-    advertiser: 'ChatGPT',
-    verified: true,
-    caption: 'Make ChatGPT Ads part of your holiday marketing plan and reach local customers nearby.',
-    image:
-      'https://images.unsplash.com/photo-1512909006721-3d6018887383?auto=format&fit=crop&w=900&q=85',
-    headline: 'Try ChatGPT Ads with $500 in ad credit',
-    subheadline: 'Claim your holiday offer • While supplies last',
-    ctaLabel: 'Sign up',
-    toastCopy: 'Opening ChatGPT Ads $500 credit offer...'
-  },
-  {
-    id: 'ad-sony-audio',
-    advertiser: 'Sony Audio',
-    verified: true,
-    caption: 'Step out of the noise and into real-world conversations with adaptive transparency mode.',
-    image:
-      'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=900&q=85',
-    headline: 'WH-1000XM6 Spatial Wireless',
-    subheadline: 'Instant Speak-to-Chat when someone says Hellow',
-    ctaLabel: 'Shop now',
-    toastCopy: 'Opening Sony Audio partner showcase...'
-  }
-];
-
-const EVENT_INTEREST_CATEGORIES = [
-  { id: 'Arts & Cinema', label: 'Arts & Cinema', emoji: '🎬' },
-  { id: 'Coffee & Culinary', label: 'Coffee & Culinary', emoji: '☕' },
-  { id: 'Nature & Outdoors', label: 'Nature & Outdoors', emoji: '🌲' },
-  { id: 'Sports & Fitness', label: 'Sports & Fitness', emoji: '🏃' },
-  { id: 'Live Music', label: 'Live Music', emoji: '🎵' },
-  { id: 'Community & Crafts', label: 'Community & Crafts', emoji: '🏺' },
-  { id: 'Charity', label: 'Charity', emoji: '🤝' }
-];
-
-const LOCAL_EVENTS_FEED = [
-  {
-    id: 'evt-brattle-noir',
-    category: 'Arts & Cinema',
-    publisher: 'BRATTLE',
-    publisherSub: 'FILM ARCHIVE',
-    source: 'Eventbrite',
-    stateCode: 'MA',
-    eventbriteUrl: 'https://www.eventbrite.com/e/35mm-neo-noir-double-feature-qa-cambridge-tickets',
-    title: '35mm Neo-Noir Double Feature & Q&A',
-    when: 'Tonight • 7:30 PM',
-    where: 'Cambridge, MA • 12 min away',
-    matchReason: 'Matches your Film & Letterboxd posts',
-    isInterestMatch: true,
-    image:
-      'https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?auto=format&fit=crop&w=900&q=85',
-    goingCount: 18
-  },
-  {
-    id: 'evt-north-end-tasting',
-    category: 'Coffee & Culinary',
-    publisher: 'INFATUATION',
-    publisherSub: 'BOSTON',
-    source: 'Eventbrite',
-    stateCode: 'MA',
-    eventbriteUrl: 'https://www.eventbrite.com/e/boston-espresso-pastry-crawl-tickets',
-    title: 'The Best Espresso & Pastry Crawl',
-    when: 'Tomorrow • 10:00 AM',
-    where: 'Boston, MA • 14 min away',
-    matchReason: 'Matches your Substack & Coffee posts',
-    isInterestMatch: true,
-    image:
-      'https://images.unsplash.com/photo-1509042239860-f550ce710b93?auto=format&fit=crop&w=900&q=85',
-    goingCount: 24
-  },
-  {
-    id: 'evt-isabella-gallery',
-    category: 'Arts & Cinema',
-    publisher: 'YOLO',
-    publisherSub: 'JOURNAL',
-    source: 'Eventbrite',
-    stateCode: 'MA',
-    eventbriteUrl: 'https://www.eventbrite.com/e/bostons-timeless-gallery-evenings-fenway-tickets',
-    title: "Boston's Timeless Gallery Evenings",
-    when: 'Thu • 6:00 PM',
-    where: 'Fenway, MA • 18 min away',
-    matchReason: 'Matches your Pinterest architecture board',
-    isInterestMatch: true,
-    image:
-      'https://images.unsplash.com/photo-1518998053901-5348d3961a04?auto=format&fit=crop&w=900&q=85',
-    goingCount: 31
-  },
-  {
-    id: 'evt-mystic-cleanup-charity',
-    category: 'Charity',
-    publisher: 'MYSTIC RIVER',
-    publisherSub: 'WATERSHED CHARITY',
-    source: 'Eventbrite',
-    stateCode: 'MA',
-    eventbriteUrl: 'https://www.eventbrite.com/e/mystic-riverfront-cleanup-community-drive-medford-tickets',
-    title: 'Mystic Riverfront Cleanup & Community Drive',
-    when: 'Sat • 9:00 AM',
-    where: 'Medford, MA • 0.3 mi away',
-    matchReason: 'Local Massachusetts charity volunteer event',
-    isInterestMatch: true,
-    image:
-      'https://images.unsplash.com/photo-1593113598332-cd288d649433?auto=format&fit=crop&w=900&q=85',
-    goingCount: 54
-  },
-  {
-    id: 'evt-greater-boston-foodbank',
-    category: 'Charity',
-    publisher: 'BOSTON HARVEST',
-    publisherSub: 'CHARITY KITCHEN',
-    source: 'Eventbrite',
-    stateCode: 'MA',
-    eventbriteUrl: 'https://www.eventbrite.com/e/evening-meal-packing-winter-coat-sort-boston-tickets',
-    title: 'Evening Meal Packing & Winter Coat Sort',
-    when: 'Sun • 1:00 PM',
-    where: 'Boston, MA • 15 min away',
-    matchReason: 'Massachusetts local community charity',
-    isInterestMatch: false,
-    image:
-      'https://images.unsplash.com/photo-1488521787991-ed7bbaae773c?auto=format&fit=crop&w=900&q=85',
-    goingCount: 68
-  },
-  {
-    id: 'evt-mystic-run-club',
-    category: 'Sports & Fitness',
-    publisher: 'MYSTIC',
-    publisherSub: 'RUN CLUB',
-    source: 'Eventbrite',
-    stateCode: 'MA',
-    eventbriteUrl: 'https://www.eventbrite.com/e/sunset-5k-river-loop-cold-brew-medford-tickets',
-    title: 'Sunset 5K River Loop & Cold Brew',
-    when: 'Wed • 6:15 PM',
-    where: 'Medford, MA • 0.3 mi',
-    matchReason: 'Popular in Sports & Fitness',
-    isInterestMatch: false,
-    image:
-      'https://images.unsplash.com/photo-1476480862126-209bfaa8edc8?auto=format&fit=crop&w=900&q=85',
-    goingCount: 42
-  },
-  {
-    id: 'evt-pickup-tennis',
-    category: 'Sports & Fitness',
-    publisher: 'COMMON',
-    publisherSub: 'COURTS',
-    source: 'Eventbrite',
-    stateCode: 'MA',
-    eventbriteUrl: 'https://www.eventbrite.com/e/casual-doubles-twilight-rally-medford-common-tickets',
-    title: 'Casual Doubles & Twilight Rally',
-    when: 'Fri • 5:30 PM',
-    where: 'Medford Common, MA • 0.2 mi',
-    matchReason: 'Popular in Sports & Fitness',
-    isInterestMatch: false,
-    image:
-      'https://images.unsplash.com/photo-1554068865-24cecd4e34b8?auto=format&fit=crop&w=900&q=85',
-    goingCount: 14
-  },
-  {
-    id: 'evt-fells-hike',
-    category: 'Nature & Outdoors',
-    publisher: 'FELLS',
-    publisherSub: 'TRAIL GUIDE',
-    source: 'Eventbrite',
-    stateCode: 'MA',
-    eventbriteUrl: 'https://www.eventbrite.com/e/skyline-ridge-golden-hour-hike-middlesex-fells-tickets',
-    title: 'Skyline Ridge Golden Hour Hike',
-    when: 'Sat • 4:00 PM',
-    where: 'Middlesex Fells, MA • 0.7 mi',
-    matchReason: 'Popular in Nature & Outdoors',
-    isInterestMatch: false,
-    image:
-      'https://images.unsplash.com/photo-1551632811-561732d1e306?auto=format&fit=crop&w=900&q=85',
-    goingCount: 29
-  },
-  {
-    id: 'evt-kayak-mystic',
-    category: 'Nature & Outdoors',
-    publisher: 'PADDLE',
-    publisherSub: 'BOSTON',
-    source: 'Eventbrite',
-    stateCode: 'MA',
-    eventbriteUrl: 'https://www.eventbrite.com/e/morning-mystic-river-kayak-social-somerville-tickets',
-    title: 'Morning Mystic River Kayak Social',
-    when: 'Sun • 9:30 AM',
-    where: 'Somerville, MA • 0.8 mi',
-    matchReason: 'Popular in Nature & Outdoors',
-    isInterestMatch: false,
-    image:
-      'https://images.unsplash.com/photo-1544551763-46a013bb70d5?auto=format&fit=crop&w=900&q=85',
-    goingCount: 19
-  },
-  {
-    id: 'evt-ceramics-studio',
-    category: 'Community & Crafts',
-    publisher: 'KILN',
-    publisherSub: 'COLLECTIVE',
-    source: 'Eventbrite',
-    stateCode: 'MA',
-    eventbriteUrl: 'https://www.eventbrite.com/e/open-wheel-throwing-matcha-night-medford-tickets',
-    title: 'Open Wheel Throwing & Matcha Night',
-    when: 'Thu • 7:00 PM',
-    where: 'Medford, MA • 0.4 mi',
-    matchReason: 'Popular in Community & Crafts',
-    isInterestMatch: false,
-    image:
-      'https://images.unsplash.com/photo-1565193566173-7a0ee3dbe261?auto=format&fit=crop&w=900&q=85',
-    goingCount: 16
-  },
-  {
-    id: 'evt-vinyl-listening',
-    category: 'Live Music',
-    publisher: 'HI-FI',
-    publisherSub: 'SESSIONS',
-    source: 'Eventbrite',
-    stateCode: 'MA',
-    eventbriteUrl: 'https://www.eventbrite.com/e/analog-jazz-soul-vinyl-listening-room-medford-tickets',
-    title: 'Analog Jazz & Soul Vinyl Listening Room',
-    when: 'Fri • 8:30 PM',
-    where: 'Medford Sq, MA • 380 ft',
-    matchReason: 'Matches your Spotify & vinyl posts',
-    isInterestMatch: true,
-    image:
-      'https://images.unsplash.com/photo-1603048588665-791ca8aea617?auto=format&fit=crop&w=900&q=85',
-    goingCount: 27
-  },
-  {
-    id: 'evt-neighborhood-table',
-    category: 'Community & Crafts',
-    publisher: 'SALEM SQ',
-    publisherSub: 'GATHERING',
-    source: 'Eventbrite',
-    stateCode: 'MA',
-    eventbriteUrl: 'https://www.eventbrite.com/e/sunday-book-swap-porch-acoustic-medford-tickets',
-    title: 'Sunday Book Swap & Porch Acoustic',
-    when: 'Sun • 2:00 PM',
-    where: '11 Salem St, MA • 40 ft',
-    matchReason: 'Popular in Community & Crafts',
-    isInterestMatch: false,
-    image:
-      'https://images.unsplash.com/photo-1529156069898-49953e39b3ac?auto=format&fit=crop&w=900&q=85',
-    goingCount: 35
-  }
-];
+const REWARD_SPONSORED_ADS = [];
 
 const SIGNAL_REWARD_IMAGES = {
   'Food & Drink': 'photo-1509042239860-f550ce710b93',
@@ -606,11 +181,32 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
     photo: member.avatar_url, crop: member.avatar_crop, latitude: member.map_lat, longitude: member.map_lon
   })), [nearby]);
   const coords = position?.coords;
-  const affiliate = useAffiliateRewards(client, import.meta.env.VITE_HELLOW_AFFILIATE_REWARDS === 'true', radarActive);
-  const [affiliateDropId, setAffiliateDropId] = useState(null);
+  const sponsors = useSponsors(client, radarActive);
+  const [selectedSponsor, setSelectedSponsor] = useState(null);
+  const [networkingOnly, setNetworkingOnly] = useState(false);
+  const [networkers, setNetworkers] = useState([]);
+  useEffect(() => {
+    if (!radarActive || !networkingOnly) return;
+    let active = true;
+    async function refresh() {
+      const { data } = await client.rpc('hellow_nearby_networkers');
+      if (active) setNetworkers(data || []);
+    }
+    void refresh();
+    const timer = setInterval(refresh, 12000);
+    return () => { active = false; clearInterval(timer); };
+  }, [client, radarActive, networkingOnly]);
+  const trackSponsor = React.useCallback(async (id, action) => {
+    await client.rpc('hellow_sponsor_interaction', { p_campaign: id, p_action: action });
+  }, [client]);
+  function openSponsor(sponsor) {
+    setSelectedPeer(null);
+    setSelectedSponsor(sponsor);
+    trackSponsor(sponsor.id, 'profile');
+  }
+
+  const affiliate = useAffiliateRewards(client, radarActive);
   const [claimingAffiliate, setClaimingAffiliate] = useState(false);
-  const affiliateDrop = affiliate.drops.find(drop => drop.id === affiliateDropId);
-  const affiliateTarget = affiliateDrop && { position: affiliateDrop };
   const defaultMap = { latitude: 42.36, longitude: -71.06 };
   const daylight = useMapDaylight(coords || defaultMap);
   const ownMapPosition = coords ? project(coords.latitude, coords.longitude) : null;
@@ -790,29 +386,12 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
     return () => observer.disconnect();
   }, [activeTab, radarDisplayMode]);
 
-  async function claimAffiliateReward() {
-    if (!radarActive || !affiliateTarget || claimingAffiliate) return;
-    setClaimingAffiliate(true);
-    try {
-      await affiliate.claim(affiliateDropId);
-      setAffiliateDropId(null);
-      setActiveTab('rewards');
-      triggerCelebration(rewardOpeningSound);
-      triggerToast('Offer unlocked and saved to your Wallet.');
-    } catch (error) {
-      triggerToast(error.message);
-    } finally {
-      setClaimingAffiliate(false);
-    }
-  }
-
   function toggleNearby() {
     const enabled = !radarActive;
     if (!enabled) {
-      setAffiliateDropId(null);
       setActiveGiftDrop(null);
       setInspectedSignalDropId(null);
-      setCaughtImpactReward(null);
+      setOpenedSignal(null);
     }
     sessionStorage.setItem(nearbyPreference, enabled ? 'on' : 'off');
     setRadarActive(enabled);
@@ -828,11 +407,11 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
     return rewardReach(drop.position, position) === 'ready';
   }
 
-  function rewardHint(drop) {
+  function rewardHint(drop, feet = REWARD_REACH_FEET) {
     const state = rewardReach(drop.position, position);
     if (state === 'waiting') return 'Waiting for an updated location to unlock this reward.';
     if (state === 'accuracy') return 'GPS is too imprecise. Enable Precise Location or try outdoors.';
-    return `Move within about ${REWARD_REACH_FEET} feet to unlock.`;
+    return `Move within about ${feet} feet to unlock.`;
   }
 
   const [selectedPeer, setSelectedPeer] = useState(null);
@@ -867,116 +446,55 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   const activeGiftDrop = mapRewardDrops.find(drop => drop.id === activeGiftId);
   const [giftBoxOpened, setGiftBoxOpened] = useState(false);
 
-  // Impact.com Partner Signal Inspect Mechanic (Silhouette, Rarity Glow, Tiered Reveal & Consolation Refund)
-  const [impactSignalDrops, setImpactSignalDrops] = useState(() =>
-    generateImpactSignalDrops(1, getSocialLevelInfo(profile.connections_count).degree)
-  );
   const [inspectedSignalDropId, setInspectedSignalDropId] = useState(null);
-  const [dailyAreaScansLeft, setDailyAreaScansLeft] = useState(1);
-  const [dailySignalOpensLeft, setDailySignalOpensLeft] = useState(3);
-  const [caughtImpactReward, setCaughtImpactReward] = useState(null);
-  const [openedImpactRewards, setOpenedImpactRewards] = useState([]);
+  const [scannedSignalId, setScannedSignalId] = useState(null);
+  const [openedSignal, setOpenedSignal] = useState(null);
   const [foundRarityFilter, setFoundRarityFilter] = useState('All');
+  const signalDrop = affiliate.drops.find(drop => drop.id === inspectedSignalDropId);
+  function signalOnMap(drop) {
+    const position = { latitude: drop.latitude, longitude: drop.longitude };
+    const distance = coords ? distanceMeters(coords, position) : 0;
+    return { ...drop, position, distanceMeters: distance, distanceFt: Math.round(distance * 3.28084),
+      signal: { category: 'Retail', rarity: drop.rarity || 'Common' } };
+  }
+  const inspectedSignalDrop = signalDrop && signalOnMap(signalDrop);
+  const openedSignalRewards = affiliate.wallet.map(offer => ({
+    ...offer, rarity: offer.rarity || 'Common', actualBrand: offer.merchant, actualTitle: offer.title,
+    category: 'Retail', openedAt: new Date(offer.claimed_at).toLocaleDateString(), emoji: '🛍️'
+  }));
 
-  const inspectedSignalDrop =
-    impactSignalDrops.find((d) => d.id === inspectedSignalDropId) || null;
+  function closeSignal() {
+    setInspectedSignalDropId(null);
+    setOpenedSignal(null);
+  }
 
-  const handleOpenImpactSignalInspect = (drop) => {
-    if (!radarActive || !drop || drop.caught) return;
-    if (celebrationStyle === 'confetti') {
-      void prepareCelebrationAudio(rewardOpeningSound).catch(() => {});
-    }
+  function handleOpenSignalInspect(drop) {
+    if (!radarActive || !drop) return;
+    if (celebrationStyle === 'confetti') void prepareCelebrationAudio(rewardOpeningSound).catch(() => {});
+    setOpenedSignal(null);
+    setScannedSignalId(null);
     setInspectedSignalDropId(drop.id);
-    setCaughtImpactReward(null);
-  };
+  }
 
-  const handleRunDeepSignalScan = (drop) => {
-    if (!drop || drop.inspected) return;
-
-    setImpactSignalDrops((prev) =>
-      prev.map((d) => (d.id === drop.id ? { ...d, inspected: true } : d))
-    );
-    triggerToast('Signal inspected — rarity, expiry & value range revealed!');
-  };
+  async function handleOpenSignal() {
+    if (!radarActive || !inspectedSignalDrop || claimingAffiliate) return;
+    if (rewardReach(inspectedSignalDrop.position, position, Date.now(), 100) !== 'ready') return;
+    setClaimingAffiliate(true);
+    try {
+      const offer = await affiliate.claim(inspectedSignalDrop.id);
+      setOpenedSignal(offer);
+      triggerCelebration(rewardOpeningSound);
+      triggerToast('Signal reward saved to your Wallet.');
+    } catch (error) {
+      triggerToast(error.message);
+    } finally {
+      setClaimingAffiliate(false);
+    }
+  }
 
   useEffect(() => {
-    if (!coords || !radarActive) return;
-    setImpactSignalDrops(drops => drops.map(drop => updateRewardLocation(drop, coords)));
-    setMapRewardDrops(drops => drops.map(drop => updateRewardLocation(drop, coords)));
+    if (coords && radarActive) setMapRewardDrops(drops => drops.map(drop => updateRewardLocation(drop, coords)));
   }, [coords, radarActive]);
-
-  const handleOpenImpactDrop = (drop) => {
-    if (!radarActive || !drop || drop.caught) return;
-    if (!canOpenNearbyReward(drop)) {
-      triggerToast(rewardHint(drop));
-      return;
-    }
-
-    // Enforce 3 free signal reward opens per day, then 50 points per additional open
-    const usingFreeOpen = dailySignalOpensLeft > 0;
-    if (usingFreeOpen) {
-      setDailySignalOpensLeft((prev) => Math.max(0, prev - 1));
-    } else if (points >= 50) {
-      setPoints((p) => p - 50);
-      triggerPointsPopup(-50);
-    } else {
-      triggerToast(
-        'Daily 3 free opens used & under 50 pts — connect & chat nearby to earn more points!'
-      );
-      return;
-    }
-
-    // At open point (<= 5 ft): reveal full Impact.com reward OR trigger consolation refund if expired/out of stock
-    setImpactSignalDrops((prev) =>
-      prev.map((d) => (d.id === drop.id ? { ...d, caught: true } : d))
-    );
-
-    if (drop.signal.isExpiredOnArrival) {
-      const consolationPts = usingFreeOpen ? 15 : 50;
-      setPoints((p) => p + consolationPts);
-      triggerPointsPopup(consolationPts);
-      setCaughtImpactReward({
-        status: 'refunded',
-        consolationPts,
-        signal: drop.signal
-      });
-      triggerToast(
-        `Promo just ran out — refunded +${consolationPts} pts consolation bonus!`
-      );
-    } else {
-      const openedEntry = {
-        id: `opened-${drop.id}-${Date.now()}`,
-        openedAt: 'Opened just now',
-        ...drop.signal
-      };
-      setOpenedImpactRewards((prev) => [openedEntry, ...prev]);
-      setCaughtImpactReward({
-        status: 'caught',
-        signal: drop.signal
-      });
-      triggerCelebration(rewardOpeningSound);
-      triggerToast(
-        usingFreeOpen
-          ? `Opened ${drop.signal.actualBrand}: ${drop.signal.actualTitle}! (${dailySignalOpensLeft - 1}/3 free opens left)`
-          : `Opened ${drop.signal.actualBrand} (-50 pts)! Chat nearby to earn more points.`
-      );
-    }
-  };
-
-  const handleRefreshImpactSignals = () => {
-    if (!radarActive) return;
-    if (dailyAreaScansLeft <= 0) {
-      triggerToast('Daily Area Scan used (1/1 today) — inspect existing beacons or check back tomorrow!');
-      return;
-    }
-    setDailyAreaScansLeft(0);
-    const nextSeed = mapRewardSeed + 2;
-    setMapRewardSeed(nextSeed);
-    setImpactSignalDrops(generateImpactSignalDrops(nextSeed, userLevel.degree).map(drop => coords ? updateRewardLocation(drop, coords) : drop));
-    setInspectedSignalDropId(null);
-    setCaughtImpactReward(null);
-    triggerToast('Daily Area Scan complete (0/1 left today) — new signal silhouettes found!');
-  };
 
   // Daily Engagement & 24-Hour (-5 pts) Streak Protection System
   const [lastEngagementAt, setLastEngagementAt] = useState(() => Date.now());
@@ -1408,66 +926,22 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   const [myCards, setMyCards] = useState([]);
 
   const [points, setPoints] = useState(profile.points);
-  const [rewardFilter, setRewardFilter] = useState('All');
-  const [redeemedIds, setRedeemedIds] = useState([]);
-  const [activeRedemption, setActiveRedemption] = useState(null);
   const [dismissedAdIds, setDismissedAdIds] = useState([]);
   const [reportingAdId, setReportingAdId] = useState(null);
   const [adReportReason, setAdReportReason] = useState('');
   const [adReportCustomText, setAdReportCustomText] = useState('');
   const [meltingAdIds, setMeltingAdIds] = useState([]);
-  const [selectedInterestCategories, setSelectedInterestCategories] = useState([
-    'Arts & Cinema',
-    'Coffee & Culinary',
-    'Live Music'
-  ]);
-  const [showInterestsPicker, setShowInterestsPicker] = useState(false);
-  const [selectedEventCard, setSelectedEventCard] = useState(null);
-  const [rsvpedEventIds, setRsvpedEventIds] = useState([]);
-  const [eventsList, setEventsList] = useState(() =>
-    LOCAL_EVENTS_FEED.map((ev) => ({
-      ...ev,
-      host: ev.publisher,
-      description: `Hosted by ${ev.publisher}. ${ev.matchReason}. Join fellow HELLOW members in Massachusetts for real-world conversation and shared interests.`,
-      cost: 'Free',
-      goingCount: 0,
-      isHellowEvent: false,
-      attendees: []
-    }))
-  );
-  const [showCreateEventModal, setShowCreateEventModal] = useState(false);
-  const [newEventForm, setNewEventForm] = useState({
-    title: '',
-    host: '',
-    category: 'Arts & Cinema',
-    description: '',
-    where: '11 Salem St, Medford, MA',
-    when: 'Fri • 7:00 PM',
-    cost: 'Free'
-  });
+  const preferences = useInterests(client);
   const [toastMessage, setToastMessage] = useState(null);
 
-  const toggleInterestCategory = (catId) => {
-    setSelectedInterestCategories((prev) =>
-      prev.includes(catId)
-        ? prev.length > 1
-          ? prev.filter((c) => c !== catId)
-          : prev
-        : [...prev, catId]
-    );
-  };
-
   const closeAllOverlays = () => {
-    setAffiliateDropId(null);
     setActiveGiftDrop(null);
     setInspectedSignalDropId(null);
-    setCaughtImpactReward(null);
+    setOpenedSignal(null);
     onCloseManageAccount();
     setSelectedPeer(null);
-    setActiveRedemption(null);
+    setSelectedSponsor(null);
     setShowShareContactModal(false);
-    setSelectedEventCard(null);
-    setShowCreateEventModal(false);
     setActiveMediaLightbox(null);
     setShowEditProfileModal(false);
     setShowAccountDetails(false);
@@ -1488,13 +962,14 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   };
 
   const visiblePeers = peers;
+  const discoveryPeers = networkingOnly ? peers.filter(peer => networkers.includes(peer.id)) : peers;
 
   // Interleave sponsored ads into the Cards carousel every 2 profiles for natural monetization
   const activeCardAds = REWARD_SPONSORED_ADS.filter(
     (ad) => !dismissedAdIds.includes(ad.id)
   );
   const carouselSlides = [];
-  visiblePeers.forEach((peer, idx) => {
+  discoveryPeers.forEach((peer, idx) => {
     carouselSlides.push({ kind: 'peer', id: peer.id, peer });
     if ((idx + 1) % 2 === 0 && activeCardAds.length > 0) {
       const adItem = activeCardAds[Math.floor(idx / 2) % activeCardAds.length];
@@ -1792,25 +1267,6 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
     );
   };
 
-  const handleRedeemReward = (item) => {
-    const isAlreadyRedeemed = redeemedIds.includes(item.id);
-    if (isAlreadyRedeemed) {
-      setActiveRedemption(item);
-      return;
-    }
-
-    if (points < item.pointsCost) {
-      const needed = item.pointsCost - points;
-      triggerToast(`You need ${needed} more pts — connect & chat nearby (+5 pts/min)!`);
-      return;
-    }
-
-    setPoints((prev) => prev - item.pointsCost);
-    setRedeemedIds((prev) => [...prev, item.id]);
-    setActiveRedemption(item);
-    triggerToast(`Unlocked ${item.partner} 2-Person Pass (-${item.pointsCost} pts)!`);
-  };
-
   const triggerMeltAndRemoveAd = (adId, reasonText) => {
     setReportingAdId(null);
     setAdReportReason('');
@@ -1823,46 +1279,6 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
       setMeltingAdIds((prev) => prev.filter((id) => id !== adId));
     }, 920);
   };
-
-  const handleCreateHellowEvent = (e) => {
-    e.preventDefault();
-    const cleanedTitle = newEventForm.title.trim();
-    if (!cleanedTitle) return;
-
-    const createdEvent = {
-      id: `hellow-evt-${Date.now()}`,
-      category: newEventForm.category || 'Arts & Cinema',
-      publisher: (newEventForm.host || displayName).toUpperCase(),
-      publisherSub: 'HELLOW HOST',
-      source: 'HELLOW Event',
-      stateCode: 'MA',
-      title: cleanedTitle,
-      host: newEventForm.host || displayName,
-      description:
-        newEventForm.description.trim() ||
-        `Community meetup hosted by ${newEventForm.host || displayName} on HELLOW.`,
-      when: newEventForm.when.trim() || 'Fri • 7:00 PM',
-      where: newEventForm.where.trim() || '11 Salem St, Medford, MA',
-      cost: newEventForm.cost.trim() || 'Free',
-      matchReason: 'Created by HELLOW member nearby',
-      isInterestMatch: true,
-      isHellowEvent: true,
-      image:
-        'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=900&q=85',
-      goingCount: 1,
-      attendees: [displayName]
-    };
-
-    setEventsList((prev) => [createdEvent, ...prev]);
-    setRsvpedEventIds((prev) => [...prev, createdEvent.id]);
-    setShowCreateEventModal(false);
-    triggerToast(`Published "${createdEvent.title}" under HELLOW Events!`);
-  };
-
-  const filteredRewards =
-    rewardFilter === 'All'
-      ? REWARD_PARTNERS
-      : REWARD_PARTNERS.filter((r) => r.category === rewardFilter);
 
   const userLevel = getSocialLevelInfo(userConnectionsCount);
 
@@ -2708,6 +2124,14 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
 
                 {radarDisplayMode === 'cards' ? (
                   <div className="flex-1 flex flex-col justify-between pt-1 pb-24 select-none">
+                    {radarActive && <div className="flex flex-wrap gap-2 pt-1">
+                      <button type="button" aria-pressed={networkingOnly}
+                        className={`rounded-full px-3 py-1.5 text-xs ${networkingOnly ? 'theme-cta-btn' : 'wood-glass-pill'}`}
+                        onClick={() => { setNetworkingOnly(!networkingOnly); setCarouselIndex(0); }}>Networking</button>
+                      {sponsors.slice(0, peers.length ? 1 : 2).map(sponsor =>
+                        <button key={sponsor.id} type="button" className="wood-glass-pill rounded-full px-3 py-1.5 text-xs"
+                          onClick={() => openSponsor(sponsor)}>Sponsored · {sponsor.brand_name}</button>)}
+                    </div>}
                     {!radarActive ? (
                       <div className="my-auto apple-glass rounded-3xl p-6 text-center space-y-3">
                         <div className="w-12 h-12 rounded-2xl wood-glass-pill-inner mx-auto flex items-center justify-center text-[var(--accent-primary)]">
@@ -3081,28 +2505,13 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                               );
                             })}
 
-                        {mapCenter && radarActive && !outsideNearby && affiliate.drops.map(drop => (
-                          <button key={drop.id} type="button" aria-label="Affiliate offer"
-                            onClick={event => {
-                              event.stopPropagation();
-                              void prepareCelebrationAudio(rewardOpeningSound).catch(() => {});
-                              setAffiliateDropId(drop.id);
-                            }}
-                            style={rewardMarkerStyle({ position: drop })}
-                            className="pointer-events-auto absolute z-[45] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-[#6EE7B7] bg-[#132A22] p-3 text-white shadow-[0_0_20px_#10B98180]">
-                            <ShoppingBag className="size-4" aria-hidden="true" />
-                          </button>
-                        ))}
-
-                        {/* Impact.com Partner Signal Silhouettes (Tiered Distance + Rarity Glow) */}
                         {mapCenter && radarActive && !outsideNearby &&
-                          impactSignalDrops
-                            .filter((drop) => !drop.caught && drop.position)
+                          affiliate.drops.map(signalOnMap)
                             .map((drop) => {
                               const { signal } = drop;
-                              const isCatchable = canOpenNearbyReward(drop);
+                              const isCatchable = rewardReach(drop.position, position, Date.now(), 100) === 'ready';
                               const knowsRarity =
-                                drop.distanceMeters <= 50 || drop.inspected || isCatchable;
+                                drop.distanceMeters <= 50 || isCatchable;
 
                               const rarityGlowClass = !knowsRarity
                                 ? 'bg-[#161824]/85 border-white/30 shadow-[0_0_16px_rgba(255,255,255,0.2)]'
@@ -3129,9 +2538,10 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                                 <button
                                   key={drop.id}
                                   type="button"
+                                  aria-label={drop.test_mode ? "Test Signal reward" : "Signal reward"}
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    handleOpenImpactSignalInspect(drop);
+                                    handleOpenSignalInspect(drop);
                                   }}
                                   style={rewardMarkerStyle(drop)}
                                   className={`pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center cursor-pointer transition-transform hover:scale-110 ${
@@ -3164,15 +2574,19 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                                     {isCatchable
                                       ? `Open (${drop.distanceFt} ft) • ?`
                                       : knowsRarity
-                                      ? `${signal.rarity} • ${drop.distanceMeters}m`
-                                      : `Inspect • ${drop.distanceMeters}m`}
+                                      ? `${signal.rarity} • ${Math.round(drop.distanceMeters)}m`
+                                      : `Inspect • ${Math.round(drop.distanceMeters)}m`}
                                   </span>
                                 </button>
                               );
                             })}
 
                       </div>
-                      {mapCenter && radarActive && !outsideNearby && nearbyPinOffsets(visiblePeers, mapCenter, mapSize, ownMapOffset, Boolean(pannedCenter), mapScale).map(({ peer, x, y, anchor }) => {
+                      {mapCenter && radarActive && !outsideNearby &&
+                        sponsors.slice(0, peers.length ? 1 : 2).map(sponsor => <SponsorMarker key={sponsor.id}
+                          sponsor={sponsor} style={rewardMarkerStyle({ position: sponsor })}
+                          onOpen={openSponsor} track={trackSponsor} />)}
+                      {mapCenter && radarActive && !outsideNearby && nearbyPinOffsets(discoveryPeers, mapCenter, mapSize, ownMapOffset, Boolean(pannedCenter), mapScale).map(({ peer, x, y, anchor }) => {
                         const connected = activePeerIds.has(peer.id);
                         return (
                           <React.Fragment key={peer.id}>
@@ -3513,7 +2927,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                             )}
                           </div>
                           <h3 className="font-editorial text-xl text-white">
-                            Found Rewards ({openedImpactRewards.length})
+                            Found Rewards ({openedSignalRewards.length})
                           </h3>
                         </div>
 
@@ -3535,8 +2949,8 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                         {['All', 'Epic', 'Rare', 'Common'].map((rarityOpt) => {
                           const countForRarity =
                             rarityOpt === 'All'
-                              ? openedImpactRewards.length
-                              : openedImpactRewards.filter((r) => r.rarity === rarityOpt).length;
+                              ? openedSignalRewards.length
+                              : openedSignalRewards.filter((r) => r.rarity === rarityOpt).length;
                           return (
                             <button
                               key={`found-rarity-${rarityOpt}`}
@@ -3554,7 +2968,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                         })}
                       </div>
 
-                      {openedImpactRewards.length === 0 ? (
+                      {openedSignalRewards.length === 0 ? (
                         <div className="apple-glass rounded-[26px] p-4 text-center space-y-2">
                           <p className="text-xs text-white/75 leading-relaxed">
                             No rewards in your Wallet yet. Open a signal reward on the map to try it.
@@ -3578,7 +2992,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                                 foundRarityFilter === 'All' || foundRarityFilter === tier
                             )
                             .map((rarityTier) => {
-                              const tierItems = openedImpactRewards.filter(
+                              const tierItems = openedSignalRewards.filter(
                                 (r) => r.rarity === rarityTier
                               );
                               if (tierItems.length === 0) return null;
@@ -3640,33 +3054,11 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                                         </div>
 
                                         <span className="px-2.5 py-1 rounded-full wood-glass-pill text-[10px] font-bold text-white shrink-0">
-                                          {found.fuzzyValueBand}
+                                          {found.test_mode ? 'Test offer' : found.redeemable ? 'Online' : 'Unavailable'}
                                         </span>
                                       </div>
 
-                                      <div className="p-2.5 rounded-2xl wood-glass-pill-inner flex items-center justify-between gap-2">
-                                        <div className="min-w-0">
-                                          <span className="block text-[9px] font-semibold uppercase tracking-wider text-white/60">
-                                            {found.redemptionType} Code
-                                          </span>
-                                          <span className="text-xs font-bold tracking-widest text-[var(--accent-secondary)]">
-                                            {found.code}
-                                          </span>
-                                        </div>
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            setActiveRedemption({
-                                              partner: found.actualBrand,
-                                              offer: found.actualTitle,
-                                              pointsCost: found.discountPct || 50
-                                            });
-                                          }}
-                                          className="px-3.5 py-1.5 rounded-full theme-cta-btn text-[11px] font-bold shrink-0 cursor-pointer"
-                                        >
-                                          Use Pass
-                                        </button>
-                                      </div>
+                                      <SignalRedemption offer={found} />
                                     </div>
                                   ))}
                                 </div>
@@ -3677,110 +3069,6 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                     </div>
                   );
                 })()}
-
-                {affiliate.wallet.length > 0 && (
-                  <section aria-label="Affiliate offers" className="space-y-3 border-t border-white/10 pt-3">
-                    <h3 className="font-editorial text-lg">Affiliate offers</h3>
-                    {affiliate.wallet.map(offer => <AffiliateOfferCard key={offer.id} offer={offer} />)}
-                  </section>
-                )}
-
-                {/* ==================== SECTION 2: UNLOCKABLE PARTNER REWARDS ==================== */}
-                <div className="space-y-3 pt-2 border-t border-white/10">
-                  <div className="flex items-center justify-between gap-2 px-0.5">
-                    <div>
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-white/60">
-                        Redeem Conversation Points
-                      </span>
-                      <h3 className="font-editorial text-xl text-white">
-                        Unlockable Rewards
-                      </h3>
-                    </div>
-                  </div>
-
-                  {/* Category Filter Pills */}
-                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-                    {['All', 'Coffee & Bakery', 'Dining & Delivery', 'Festivals & Events'].map(
-                      (cat) => (
-                        <button
-                          key={cat}
-                          type="button"
-                          onClick={() => setRewardFilter(cat)}
-                          className={`px-3 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
-                            rewardFilter === cat
-                              ? 'bg-white text-[#141518]'
-                              : 'wood-glass-pill text-white/75 hover:text-white'
-                          }`}
-                        >
-                          {cat}
-                        </button>
-                      )
-                    )}
-                  </div>
-
-                  {/* Partner Reward Cards */}
-                  <div className="space-y-3">
-                    {filteredRewards.map((item) => {
-                      const isUnlocked = redeemedIds.includes(item.id);
-                      const canAfford = points >= item.pointsCost;
-
-                      return (
-                        <div
-                          key={item.id}
-                          className="apple-glass-strong rounded-[26px] p-4 space-y-3 border border-white/15"
-                        >
-                          <div className="flex items-start justify-between gap-2.5">
-                            <div className="space-y-1 min-w-0">
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <span className="px-2 py-0.5 rounded-full wood-glass-pill-inner text-[9px] font-bold uppercase tracking-wider text-[var(--accent-secondary)]">
-                                  {item.badge}
-                                </span>
-                                <span className="text-[10px] text-white/60">
-                                  • {item.distance}
-                                </span>
-                              </div>
-                              <h4 className="font-editorial text-lg text-white leading-tight">
-                                {item.partner}
-                              </h4>
-                              <p className="text-xs font-semibold text-[var(--accent-secondary)]">
-                                {item.offer}
-                              </p>
-                            </div>
-
-                            <span className="px-2.5 py-1 rounded-full wood-glass-pill text-xs font-bold text-white shrink-0">
-                              {item.pointsCost} pts
-                            </span>
-                          </div>
-
-                          <p className="text-[11px] text-white/75 leading-relaxed">
-                            {item.description}
-                          </p>
-
-                          <button
-                            type="button"
-                            onClick={() => handleRedeemReward(item)}
-                            className={`w-full py-2.5 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
-                              isUnlocked
-                                ? 'theme-crimson-pill'
-                                : canAfford
-                                ? 'theme-cta-btn'
-                                : 'wood-glass-pill-inner text-white/65 hover:text-white'
-                            }`}
-                          >
-                            <QrCode className="w-3.5 h-3.5" />
-                            <span>
-                              {isUnlocked
-                                ? 'Show 2-Person Mutual Pass'
-                                : canAfford
-                                ? `Unlock 2-Person Pass (${item.pointsCost} pts)`
-                                : `Need ${item.pointsCost - points} more pts`}
-                            </span>
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
 
                 {/* ==================== SECTION 3: SPONSORED LOCAL OFFERS ==================== */}
                 {REWARD_SPONSORED_ADS.filter((ad) => !dismissedAdIds.includes(ad.id)).length >
@@ -3880,136 +3168,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
               </div>
             )}
 
-            {/* ==================== TAB 4: LOCAL EVENTS & INTEREST FEED ==================== */}
-            {activeTab === 'events' && (
-              <div className="space-y-4">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--accent-secondary)]">
-                      Massachusetts • IRL Gatherings
-                    </span>
-                    <h2 className="font-editorial text-2xl text-white">
-                      Local Events
-                    </h2>
-                  </div>
-
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setShowInterestsPicker((prev) => !prev)}
-                      className="px-3 py-1.5 rounded-full wood-glass-pill hover:bg-white/15 text-[10px] font-bold text-white cursor-pointer"
-                    >
-                      Interests ({selectedInterestCategories.length})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setShowCreateEventModal(true)}
-                      className="px-3 py-1.5 rounded-full theme-cta-btn text-[10px] font-bold flex items-center gap-1 cursor-pointer"
-                    >
-                      <Plus className="w-3 h-3" />
-                      <span>Host</span>
-                    </button>
-                  </div>
-                </div>
-
-                {showInterestsPicker && (
-                  <div className="apple-glass-strong rounded-2xl p-3.5 space-y-2 border border-white/15">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--accent-secondary)]">
-                      Filter by Your Interests
-                    </span>
-                    <div className="flex flex-wrap gap-1.5">
-                      {EVENT_INTEREST_CATEGORIES.map((cat) => {
-                        const active = selectedInterestCategories.includes(cat.id);
-                        return (
-                          <button
-                            key={cat.id}
-                            type="button"
-                            onClick={() => toggleInterestCategory(cat.id)}
-                            className={`px-2.5 py-1 rounded-full text-[11px] font-semibold cursor-pointer transition-colors ${
-                              active
-                                ? 'theme-crimson-pill'
-                                : 'wood-glass-pill-inner text-white/75 hover:text-white'
-                            }`}
-                          >
-                            {cat.emoji} {cat.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                <div className="space-y-3.5">
-                  {eventsList
-                    .filter(
-                      (ev) =>
-                        ev.isHellowEvent ||
-                        selectedInterestCategories.includes(ev.category)
-                    )
-                    .map((ev) => {
-                      const isGoing = rsvpedEventIds.includes(ev.id);
-                      return (
-                        <div
-                          key={ev.id}
-                          onClick={() => setSelectedEventCard(ev)}
-                          className="apple-glass-strong rounded-[28px] overflow-hidden border border-white/15 cursor-pointer group transition-transform active:scale-[0.99]"
-                        >
-                          <div className="relative h-40 w-full">
-                            <img
-                              src={ev.image}
-                              alt={ev.title}
-                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                            />
-                            <div
-                              className="absolute inset-0"
-                              style={{
-                                background:
-                                  'linear-gradient(to bottom, rgba(0,0,0,0.15) 0%, rgba(16,17,22,0.92) 100%)'
-                              }}
-                            />
-                            <div className="absolute top-3 inset-x-3 flex items-center justify-between gap-2">
-                              <span className="px-2.5 py-0.5 rounded-full wood-glass-pill text-[9px] font-bold uppercase tracking-wider text-white">
-                                {ev.isHellowEvent ? 'HELLOW Event' : ev.category}
-                              </span>
-                              <span className="px-2.5 py-0.5 rounded-full wood-glass-pill-inner text-[10px] font-semibold text-[var(--accent-secondary)]">
-                                {ev.goingCount} Going
-                              </span>
-                            </div>
-
-                            <div className="absolute bottom-3 inset-x-3.5">
-                              <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--accent-secondary)]">
-                                {ev.when}
-                              </div>
-                              <h3 className="font-editorial text-lg text-white leading-tight mt-0.5">
-                                {ev.title}
-                              </h3>
-                            </div>
-                          </div>
-
-                          <div className="p-3.5 flex items-center justify-between gap-2.5">
-                            <div className="min-w-0">
-                              <p className="text-[11px] font-medium text-white/80 truncate">
-                                {ev.where}
-                              </p>
-                              <p className="text-[10px] text-white/55 truncate mt-0.5">
-                                {ev.matchReason}
-                              </p>
-                            </div>
-
-                            <span
-                              className={`px-3.5 py-1.5 rounded-full text-[11px] font-bold shrink-0 ${
-                                isGoing ? 'theme-crimson-pill' : 'theme-cta-btn'
-                              }`}
-                            >
-                              {isGoing ? 'Going ✓' : 'Details'}
-                            </span>
-                          </div>
-                        </div>
-                      );
-                    })}
-                </div>
-              </div>
-            )}
+            {activeTab === 'events' && <InternalEvents client={client} profile={profile} preferences={preferences} notify={triggerToast} />}
           </div>
 
           {/* Bottom Horizon Purple Fade Overlay (Gradual Multi-Stop Dissolve Behind Menu) */}
@@ -4026,50 +3185,18 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
             }}
           />
 
-          {/* Floating Daily Signal Opens & 1x/Day Area Scan Pill above Bottom Menu */}
           {activeTab === 'radar' && radarDisplayMode === 'map' && mapCenter && radarActive && !outsideNearby && (
             <div className="absolute inset-x-4 bottom-[86px] hellow-reward-controls z-[117] flex items-center justify-between gap-2 pointer-events-none">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  const nextTarget =
-                    impactSignalDrops.find((d) => !d.caught) ||
-                    impactSignalDrops[0];
-                  if (nextTarget) handleOpenImpactSignalInspect(nextTarget);
-                }}
-                className="pointer-events-auto px-3 py-1.5 rounded-full wood-glass-pill hover:bg-white/15 text-[10px] font-semibold text-white flex items-center gap-1.5 shadow-lg cursor-pointer transition-colors"
-              >
-                <Eye className="w-3.5 h-3.5 text-[var(--accent-secondary)]" />
-                <span>
-                  {dailySignalOpensLeft > 0 ? (
-                    <>
-                      Opens: <strong>{dailySignalOpensLeft}/3</strong> free
-                    </>
-                  ) : (
-                    <>
-                      Extra Opens: <strong>50 pts</strong>
-                    </>
-                  )}
-                </span>
+              <button type="button" disabled={!affiliate.drops.length}
+                onClick={() => handleOpenSignalInspect(affiliate.drops[0])}
+                className="pointer-events-auto rounded-full wood-glass-pill px-3 py-1.5 text-[10px] font-semibold disabled:opacity-60">
+                <Eye className="mr-1 inline size-3.5 text-[var(--accent-secondary)]" />
+                {affiliate.drops.length ? 'Open Signal' : 'No Signals nearby'}
               </button>
-
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleRefreshImpactSignals();
-                }}
-                className={`pointer-events-auto px-3 py-1.5 rounded-full text-[10px] font-semibold flex items-center gap-1 shadow-lg transition-colors ${
-                  dailyAreaScansLeft > 0
-                    ? 'wood-glass-pill hover:bg-[#EF1E5A] text-white cursor-pointer'
-                    : 'wood-glass-pill-inner text-white/50 cursor-not-allowed'
-                }`}
-              >
-                <Sparkles className="w-3 h-3 text-[var(--accent-secondary)]" />
-                <span>
-                  {dailyAreaScansLeft > 0 ? 'Scan Area (1/1)' : 'Scanned Today'}
-                </span>
+              <button type="button" onClick={affiliate.refresh}
+                className="pointer-events-auto rounded-full wood-glass-pill px-3 py-1.5 text-[10px] font-semibold">
+                <Sparkles className="mr-1 inline size-3.5 text-[var(--accent-secondary)]" />
+                Scan Area
               </button>
             </div>
           )}
@@ -4231,22 +3358,12 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
             </div>
           )}
 
+          {selectedSponsor && radarActive && <SponsorProfile sponsor={selectedSponsor} track={trackSponsor} onClose={() => setSelectedSponsor(null)} />}
+
           {selectedPeer && (
-            <div onClick={() => setSelectedPeer(null)} className="absolute inset-0 z-[116] flex items-center justify-center bg-black/75 p-5 pb-24">
-              <section role="dialog" aria-label={`Profile of @${selectedPeer.username}`} onClick={event => event.stopPropagation()} className="apple-glass-strong max-h-full w-full overflow-y-auto no-scrollbar rounded-3xl">
-                <div className="relative h-60 overflow-hidden">
-                  <ProfileImage src={selectedPeer.photo} alt={selectedPeer.name} className="absolute inset-0 size-full object-cover object-top" />
-                  <div className="absolute inset-0 bg-gradient-to-b from-black/25 via-transparent to-[#14151e]" />
-                  <div className="absolute inset-x-4 bottom-4">
-                    <p className="text-xs font-semibold text-[var(--accent-secondary)]">@{selectedPeer.username}</p>
-                    <h2 className="font-editorial text-3xl">{selectedPeer.name}</h2>
-                    <p className="text-sm text-white/75">{selectedPeer.venueSpot}</p>
-                  </div>
-                  <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex justify-end p-3">
-                    <button type="button" aria-label="Close nearby profile" className="pointer-events-auto grid size-11 place-items-center rounded-full border border-white/35 bg-black/55 text-white backdrop-blur-md" onClick={() => setSelectedPeer(null)}><X className="size-5" /></button>
-                  </div>
-                </div>
-                <div className="space-y-3 p-4">
+            <NearbyProfileFrame label={`Profile of @${selectedPeer.username}`} name={selectedPeer.name}
+              tag={`@${selectedPeer.username}`} subtitle={selectedPeer.venueSpot} onClose={() => setSelectedPeer(null)}
+              image={<ProfileImage src={selectedPeer.photo} alt={selectedPeer.name} className="absolute inset-0 size-full object-cover object-top" />}>
                   {selectedPeer.icebreakers?.map(card => <div key={card.title} className="wood-glass-pill space-y-1 rounded-2xl p-3">
                     <p className="text-xs font-semibold text-[var(--accent-secondary)]">Top icebreaker · {card.title}</p><p className="text-sm">{card.prompt}</p>
                   </div>)}
@@ -4257,9 +3374,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                   {Number.isFinite(selectedPeer.latitude) && <button type="button" className="wood-glass-pill rounded-full px-3 py-2 text-xs" onClick={() => {
                     setActiveTab('radar'); setRadarDisplayMode('map'); setSelectedPeer(null);
                   }}>Show on map</button>}
-                </div>
-              </section>
-            </div>
+            </NearbyProfileFrame>
           )}
 
           {wavePeer && (
@@ -4283,490 +3398,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
               onAction={(command, args) => conversationAction(partyRoom.peer_id, command, args)} onClose={() => setPartyRoomId(null)} />
           </div>}
 
-          {/* ==================== MUTUAL REDEMPTION QR PASS MODAL ==================== */}
-          {activeRedemption && (
-            <div
-              onClick={() => setActiveRedemption(null)}
-              className="absolute inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-5"
-            >
-              <div
-                onClick={(e) => e.stopPropagation()}
-                className="w-full apple-glass-strong rounded-[32px] p-5 space-y-4 shadow-2xl text-center"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="px-2.5 py-0.5 rounded-full theme-crimson-pill text-[10px] font-semibold uppercase tracking-wider">
-                    2-Person Mutual Pass
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setActiveRedemption(null)}
-                    className="p-1.5 rounded-full wood-glass-pill hover:bg-[#EF1E5A] cursor-pointer"
-                  >
-                    <X className="w-4 h-4 text-white" />
-                  </button>
-                </div>
-
-                <div>
-                  <h3 className="font-editorial text-2xl text-white">
-                    {activeRedemption.partner}
-                  </h3>
-                  <p className="text-xs text-[var(--accent-secondary)] font-medium mt-0.5">
-                    {activeRedemption.offer}
-                  </p>
-                </div>
-
-                <div className="w-40 h-40 mx-auto rounded-3xl bg-white text-[#141518] flex flex-col items-center justify-center p-3 shadow-lg">
-                  <QrCode className="w-24 h-24" />
-                  <span className="text-[10px] font-bold tracking-widest mt-1">
-                    HLW-{activeRedemption.pointsCost}-IRL
-                  </span>
-                </div>
-
-                <p className="text-[11px] text-white/75 leading-relaxed">
-                  Show this pass together at the counter to redeem your shared reward.
-                </p>
-
-                <button
-                  type="button"
-                  onClick={() => setActiveRedemption(null)}
-                  className="w-full py-2.5 rounded-full theme-cta-btn text-xs font-semibold cursor-pointer"
-                >
-                  Done
-                </button>
-              </div>
-            </div>
-          )}
-
           {showShareContactModal && <ContactCard profile={profile} onClose={() => setShowShareContactModal(false)} />}
-
-          {/* ==================== EVENT DETAIL & RSVP SHEET MODAL ==================== */}
-          {selectedEventCard && (() => {
-            const liveEvent =
-              eventsList.find((item) => item.id === selectedEventCard.id) ||
-              selectedEventCard;
-            const isUserGoing = rsvpedEventIds.includes(liveEvent.id);
-            const attendeeNames = liveEvent.attendees || [];
-            const isPaidTicket =
-              liveEvent.cost &&
-              liveEvent.cost.toLowerCase() !== 'free' &&
-              liveEvent.cost !== '$0';
-
-            return (
-              <div
-                onClick={() => setSelectedEventCard(null)}
-                className="absolute inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-5"
-              >
-                <div
-                  onClick={(e) => e.stopPropagation()}
-                  className="w-full apple-glass-strong rounded-[32px] overflow-hidden shadow-2xl text-white max-h-[90%] flex flex-col"
-                >
-                  <div className="px-4 py-2.5 flex items-center justify-between border-b border-white/10 shrink-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="px-2.5 py-0.5 rounded-full theme-crimson-pill text-[9px] font-bold uppercase tracking-wider">
-                        {liveEvent.isHellowEvent ? 'HELLOW Event' : liveEvent.category}
-                      </span>
-                      <span className="px-2 py-0.5 rounded-full wood-glass-pill-inner text-[9px] font-semibold text-[#FF8A5B]">
-                        {liveEvent.source} • {liveEvent.stateCode}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedEventCard(null)}
-                      aria-label="Close event details"
-                      className="w-8 h-8 rounded-full wood-glass-pill hover:bg-[#EF1E5A] flex items-center justify-center text-white cursor-pointer transition-colors shrink-0"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-
-                  <div className="overflow-y-auto no-scrollbar">
-                    <div className="relative h-44 w-full">
-                      <img
-                        src={liveEvent.image}
-                        alt={liveEvent.title}
-                        className="w-full h-full object-cover"
-                      />
-                      <div
-                        className="absolute inset-0"
-                        style={{
-                          background:
-                            'linear-gradient(to bottom, rgba(0,0,0,0.12) 0%, rgba(0,0,0,0.88) 100%)'
-                        }}
-                      />
-
-                      <div className="absolute bottom-3.5 inset-x-4">
-                        <h3 className="font-editorial text-xl text-white leading-snug">
-                          {liveEvent.title}
-                        </h3>
-                      </div>
-                    </div>
-
-                    <div className="p-5 space-y-3.5">
-                      {liveEvent.description && (
-                        <p className="text-xs text-white/85 leading-relaxed">
-                          {liveEvent.description}
-                        </p>
-                      )}
-
-                      <div className="p-3 rounded-2xl wood-glass-pill space-y-1.5 text-xs">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-white/65">Host</span>
-                          <span className="font-semibold text-white">
-                            {liveEvent.host || liveEvent.publisher}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-white/65">Category</span>
-                          <span className="font-semibold text-white">
-                            {liveEvent.category}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-white/65">Date & Time</span>
-                          <span className="font-semibold text-white">{liveEvent.when}</span>
-                        </div>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-white/65">Location</span>
-                          <span className="font-semibold text-white">{liveEvent.where}</span>
-                        </div>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-white/65">Admission</span>
-                          <span className="font-semibold text-[var(--accent-secondary)]">
-                            {liveEvent.cost || 'Free'}
-                            {isPaidTicket ? ' • Stripe Checkout' : ''}
-                          </span>
-                        </div>
-                        {liveEvent.eventbriteUrl && (
-                          <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/10">
-                            <span className="text-white/65 shrink-0">Event Page</span>
-                            <a
-                              href={liveEvent.eventbriteUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 font-semibold text-[#FF8A5B] hover:underline"
-                            >
-                              <span>Open on Eventbrite</span>
-                              <ArrowUpRight className="w-3.5 h-3.5" />
-                            </a>
-                          </div>
-                        )}
-                      </div>
-
-                      {/* RSVP Guest Roster (Shows Everybody's Name Who RSVP'd) */}
-                      <div className="p-3 rounded-2xl wood-glass-pill-inner space-y-2">
-                        <div className="flex items-center justify-between">
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--accent-secondary)]">
-                            Who’s Going ({attendeeNames.length})
-                          </span>
-                          <span className="text-[10px] text-white/60">
-                            Shown on RSVP’d profile cards
-                          </span>
-                        </div>
-
-                        {attendeeNames.length === 0 ? (
-                          <p className="text-[11px] text-white/65">
-                            Be the first to RSVP—your name & event badge will appear here.
-                          </p>
-                        ) : (
-                          <div className="flex flex-wrap gap-1.5">
-                            {attendeeNames.map((guestName, gIdx) => {
-                              const matchingPeer = visiblePeers.find(
-                                (p) => p.name.toLowerCase() === guestName.toLowerCase()
-                              );
-                              return (
-                                <button
-                                  key={`${guestName}-${gIdx}`}
-                                  type="button"
-                                  onClick={() => {
-                                    if (matchingPeer) {
-                                      setSelectedEventCard(null);
-                                      setSelectedPeer(matchingPeer);
-                                    } else if (
-                                      guestName.toLowerCase() === displayName.toLowerCase()
-                                    ) {
-                                      setSelectedEventCard(null);
-                                      setActiveTab('persona');
-                                    }
-                                  }}
-                                  className={`px-2.5 py-1 rounded-full text-[11px] font-semibold flex items-center gap-1.5 transition-colors ${
-                                    guestName.toLowerCase() === displayName.toLowerCase()
-                                      ? 'theme-crimson-pill cursor-pointer'
-                                      : matchingPeer
-                                      ? 'wood-glass-pill hover:bg-[#EF1E5A] text-white cursor-pointer'
-                                      : 'wood-glass-pill text-white/85'
-                                  }`}
-                                >
-                                  <span className="w-1.5 h-1.5 rounded-full bg-current" />
-                                  <span>{guestName}</span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (isUserGoing) {
-                              setRsvpedEventIds((prev) =>
-                                prev.filter((id) => id !== liveEvent.id)
-                              );
-                              setEventsList((prev) =>
-                                prev.map((ev) =>
-                                  ev.id === liveEvent.id
-                                    ? {
-                                        ...ev,
-                                        goingCount: Math.max(0, (ev.goingCount || 1) - 1),
-                                        attendees: (ev.attendees || []).filter(
-                                          (n) => n !== displayName
-                                        )
-                                      }
-                                    : ev
-                                )
-                              );
-                              triggerToast(`Removed RSVP for ${liveEvent.title}`);
-                            } else {
-                              setRsvpedEventIds((prev) => [...prev, liveEvent.id]);
-                              setEventsList((prev) =>
-                                prev.map((ev) =>
-                                  ev.id === liveEvent.id
-                                    ? {
-                                        ...ev,
-                                        goingCount: (ev.goingCount || 0) + 1,
-                                        attendees: Array.from(
-                                          new Set([...(ev.attendees || []), displayName])
-                                        )
-                                      }
-                                    : ev
-                                )
-                              );
-                              triggerToast(
-                                isPaidTicket
-                                  ? `Stripe ticket reserved (${liveEvent.cost}) for ${liveEvent.title}! Added Event RSVP to your profile.`
-                                  : `You're going to ${liveEvent.title}! Added Event RSVP to your profile.`
-                              );
-                            }
-                            setSelectedEventCard(null);
-                          }}
-                          className="flex-1 py-2.5 rounded-full theme-cta-btn text-xs font-semibold cursor-pointer"
-                        >
-                          {isUserGoing
-                            ? 'Cancel RSVP'
-                            : isPaidTicket
-                            ? `RSVP & Pay ${liveEvent.cost} (Stripe)`
-                            : `RSVP to Event (${attendeeNames.length} Going)`}
-                        </button>
-
-                        {liveEvent.eventbriteUrl && (
-                          <a
-                            href={liveEvent.eventbriteUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="px-4 py-2.5 rounded-full wood-glass-pill hover:bg-[#EF1E5A] text-xs font-semibold text-white inline-flex items-center gap-1 shrink-0 transition-colors"
-                          >
-                            <span>Eventbrite</span>
-                            <ArrowUpRight className="w-3.5 h-3.5" />
-                          </a>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            );
-          })()}
-
-          {/* ==================== CREATE HELLOW EVENT MODAL ==================== */}
-          {showCreateEventModal && (
-            <div
-              onClick={() => setShowCreateEventModal(false)}
-              className="absolute inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-5"
-            >
-              <form
-                onClick={(e) => e.stopPropagation()}
-                onSubmit={handleCreateHellowEvent}
-                className="w-full apple-glass-strong rounded-[30px] p-5 space-y-3.5 shadow-2xl max-h-[90%] overflow-y-auto no-scrollbar text-white"
-              >
-                <div className="flex items-center justify-between">
-                  <div>
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[#EF1E5A]">
-                      HELLOW Event Category
-                    </span>
-                    <h3 className="font-editorial text-xl text-white">
-                      Create an Event
-                    </h3>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowCreateEventModal(false)}
-                    className="p-1.5 rounded-full wood-glass-pill hover:bg-[#EF1E5A] cursor-pointer"
-                  >
-                    <X className="w-4 h-4 text-white" />
-                  </button>
-                </div>
-
-                <div className="space-y-2.5">
-                  <div>
-                    <label className="block text-[10px] font-semibold uppercase tracking-wider text-white/75 mb-1">
-                      Event Name
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={newEventForm.title}
-                      onChange={(e) =>
-                        setNewEventForm((prev) => ({ ...prev, title: e.target.value }))
-                      }
-                      placeholder="e.g., Rooftop Vinyl & Espresso Social"
-                      style={{ backgroundColor: 'transparent' }}
-                      className="w-full px-3.5 py-2.5 rounded-2xl wood-glass-pill text-xs font-semibold text-white placeholder:text-white/40 focus:outline-none focus:ring-1 focus:ring-white/50"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="block text-[10px] font-semibold uppercase tracking-wider text-white/75 mb-1">
-                        Host
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={newEventForm.host}
-                        onChange={(e) =>
-                          setNewEventForm((prev) => ({ ...prev, host: e.target.value }))
-                        }
-                        placeholder={displayName}
-                        style={{ backgroundColor: 'transparent' }}
-                        className="w-full px-3 py-2.5 rounded-2xl wood-glass-pill text-xs font-semibold text-white placeholder:text-white/40 focus:outline-none focus:ring-1 focus:ring-white/50"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-[10px] font-semibold uppercase tracking-wider text-white/75 mb-1">
-                        Category
-                      </label>
-                      <select
-                        value={newEventForm.category}
-                        onChange={(e) =>
-                          setNewEventForm((prev) => ({
-                            ...prev,
-                            category: e.target.value
-                          }))
-                        }
-                        className="w-full px-3 py-2.5 rounded-2xl wood-glass-pill text-xs font-semibold text-white bg-[#141518] focus:outline-none focus:ring-1 focus:ring-white/50 cursor-pointer"
-                      >
-                        {EVENT_INTEREST_CATEGORIES.map((cat) => (
-                          <option
-                            key={cat.id}
-                            value={cat.id}
-                            className="bg-[#141518] text-white"
-                          >
-                            {cat.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-[10px] font-semibold uppercase tracking-wider text-white/75 mb-1">
-                      Description
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={newEventForm.description}
-                      onChange={(e) =>
-                        setNewEventForm((prev) => ({
-                          ...prev,
-                          description: e.target.value
-                        }))
-                      }
-                      placeholder="What's the vibe, agenda, or meetup spot?"
-                      style={{ backgroundColor: 'transparent' }}
-                      className="w-full px-3.5 py-2 rounded-2xl wood-glass-pill text-xs text-white placeholder:text-white/40 focus:outline-none focus:ring-1 focus:ring-white/50 resize-none"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[10px] font-semibold uppercase tracking-wider text-white/75 mb-1">
-                      Location
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={newEventForm.where}
-                      onChange={(e) =>
-                        setNewEventForm((prev) => ({ ...prev, where: e.target.value }))
-                      }
-                      placeholder="11 Salem St, Medford, MA"
-                      style={{ backgroundColor: 'transparent' }}
-                      className="w-full px-3.5 py-2.5 rounded-2xl wood-glass-pill text-xs font-semibold text-white placeholder:text-white/40 focus:outline-none focus:ring-1 focus:ring-white/50"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="block text-[10px] font-semibold uppercase tracking-wider text-white/75 mb-1">
-                        Date & Time
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={newEventForm.when}
-                        onChange={(e) =>
-                          setNewEventForm((prev) => ({ ...prev, when: e.target.value }))
-                        }
-                        placeholder="Fri • 7:00 PM"
-                        style={{ backgroundColor: 'transparent' }}
-                        className="w-full px-3 py-2.5 rounded-2xl wood-glass-pill text-xs font-semibold text-white placeholder:text-white/40 focus:outline-none focus:ring-1 focus:ring-white/50"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-white/75 mb-1">
-                        <span>Cost</span>
-                        <span className="text-[9px] text-[var(--accent-secondary)]">
-                          Stripe Ready
-                        </span>
-                      </label>
-                      <input
-                        type="text"
-                        value={newEventForm.cost}
-                        onChange={(e) =>
-                          setNewEventForm((prev) => ({ ...prev, cost: e.target.value }))
-                        }
-                        placeholder="Free or $15"
-                        style={{ backgroundColor: 'transparent' }}
-                        className="w-full px-3 py-2.5 rounded-2xl wood-glass-pill text-xs font-semibold text-white placeholder:text-white/40 focus:outline-none focus:ring-1 focus:ring-white/50"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="p-2.5 rounded-2xl wood-glass-pill-inner text-[10px] text-white/75 leading-relaxed">
-                  Published under <strong className="text-white">HELLOW Events</strong>. Everyone who RSVPs will appear by name on the event roster and display this event on their profile card.
-                </div>
-
-                <div className="flex items-center gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => setShowCreateEventModal(false)}
-                    className="flex-1 py-2.5 rounded-full wood-glass-pill hover:bg-white/15 text-white/80 text-xs font-semibold cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    className="flex-1 py-2.5 rounded-full theme-cta-btn text-xs font-semibold shadow-sm cursor-pointer"
-                  >
-                    Publish HELLOW Event
-                  </button>
-                </div>
-              </form>
-            </div>
-          )}
 
           {/* ==================== ICEBREAKER MEDIA LIGHTBOX MODAL ==================== */}
           {activeMediaLightbox && (
@@ -4878,6 +3510,8 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                     <button type="button" disabled={signingOut} onClick={onSignOut} className="hellow-app-signout rounded-xl wood-glass-pill px-3 py-2 text-xs font-semibold disabled:opacity-60">Sign out</button>
                   </div>
                   <SocialIcebreakers client={client} showPlatforms />
+
+                  <InterestPicker preferences={preferences} notify={triggerToast} />
 
                   {/* Color Theme Selector */}
                   <div className="space-y-2">
@@ -5321,332 +3955,51 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
             </div>
           )}
 
-          {/* ==================== IMPACT.COM PARTNER SIGNAL INSPECT & TIERED REVEAL MODAL ==================== */}
-          {affiliateTarget && radarActive && activeTab === 'radar' && (
-            <div className="absolute inset-0 z-[70] grid place-items-center bg-black/70 px-5 pb-20"
-              onClick={() => setAffiliateDropId(null)}>
-              <section role="dialog" aria-modal="true" aria-label="Affiliate offer" onClick={event => event.stopPropagation()}
-                className="apple-glass-strong w-full space-y-4 rounded-[30px] p-5">
-                <div className="flex items-center justify-between">
-                  <h3 className="font-editorial text-xl">Nearby affiliate offer</h3>
-                  <button type="button" aria-label="Close offer" onClick={() => setAffiliateDropId(null)}
-                    className="wood-glass-pill rounded-full p-2"><X className="size-4" /></button>
+          {radarActive && activeTab === 'radar' && (openedSignal || inspectedSignalDrop) && (() => {
+            const reachable = inspectedSignalDrop && rewardReach(inspectedSignalDrop.position, position, Date.now(), 100);
+            const inspected = inspectedSignalDrop && (scannedSignalId === inspectedSignalDrop.id || reachable === 'ready');
+            return <div onClick={closeSignal} className="absolute inset-0 z-[87] bg-black/84 backdrop-blur-xl flex items-center justify-center p-5 pb-24">
+              <section role="dialog" aria-modal="true" aria-label="Signal reward" onClick={event => event.stopPropagation()}
+                className="relative isolate w-full apple-glass-strong rounded-[34px] p-5 space-y-4 shadow-2xl text-white border border-white/25 max-h-full overflow-y-auto no-scrollbar">
+                <div className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[280px] overflow-hidden rounded-t-[34px]" aria-hidden="true"
+                  style={{ maskImage: 'linear-gradient(black 15%, transparent 100%)' }}>
+                  <img src={`https://images.unsplash.com/${SIGNAL_REWARD_IMAGES.Retail}?auto=format&fit=crop&w=900&q=85`} alt="" className="h-full w-full object-cover brightness-[.58]" />
                 </div>
-                <p className="text-xs text-white/75">
-                  {canOpenNearbyReward(affiliateTarget) ? 'Unlock this offer and save it to your Wallet.' : rewardHint(affiliateTarget)}
-                </p>
-                <button type="button" disabled={claimingAffiliate || !canOpenNearbyReward(affiliateTarget)}
-                  onClick={() => void claimAffiliateReward()}
-                  className="theme-cta-btn w-full rounded-full py-3 text-sm font-semibold disabled:opacity-50">
-                  {claimingAffiliate ? 'Unlocking…' : 'Unlock offer'}
-                </button>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="wood-glass-pill-inner rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[var(--accent-secondary)]">
+                    {openedSignal ? 'Opened Reward Reveal' : reachable === 'ready' ? 'Unlocked' : `Locked · ${inspectedSignalDrop.distanceFt} ft away`}
+                  </span>
+                  <button type="button" aria-label="Close Signal" onClick={closeSignal} className="wood-glass-pill rounded-full p-1.5"><X className="size-4" /></button>
+                </div>
+                {openedSignal ? <>
+                  <div className="space-y-1 pt-20 text-center">
+                    <h3 className="font-editorial text-2xl">{openedSignal.merchant}</h3>
+                    <p className="text-xs text-[var(--accent-secondary)]">{openedSignal.title}</p>
+                  </div>
+                  <SignalRedemption offer={openedSignal} />
+                  <button type="button" onClick={() => { closeSignal(); setActiveTab('rewards'); }}
+                    className="theme-cta-btn w-full rounded-full py-3 text-xs font-bold">View in Wallet</button>
+                </> : <>
+                  <div className="space-y-1 pt-20 text-center">
+                    <span className="rounded-full border border-white/25 bg-black/60 px-2.5 py-0.5 text-[10px] font-bold uppercase">Brand Hidden</span>
+                    <h3 className="font-editorial text-2xl">Unknown Retail Reward</h3>
+                  </div>
+                  <div className="wood-glass-pill space-y-2 rounded-2xl p-3.5 text-xs">
+                    {inspectedSignalDrop.test_mode && <p>Feedico test offer</p>}
+                    <div className="flex justify-between"><span>Redemption Type</span><strong>Online Purchase</strong></div>
+                    {inspected && inspectedSignalDrop.expires_at && <div className="flex justify-between"><span>Expires</span><strong>{new Date(inspectedSignalDrop.expires_at).toLocaleDateString()}</strong></div>}
+                  </div>
+                  {!inspected && <button type="button" onClick={() => setScannedSignalId(inspectedSignalDrop.id)}
+                    className="wood-glass-pill w-full rounded-full py-2.5 text-xs font-bold">Inspect Signal</button>}
+                  {reachable === 'ready' ? <button type="button" disabled={claimingAffiliate} onClick={handleOpenSignal}
+                    className="theme-cta-btn w-full rounded-full py-3 text-xs font-bold disabled:opacity-50">
+                    {claimingAffiliate ? 'Opening…' : 'Open Reward'}
+                  </button> : <p className="text-center text-xs text-white/75">
+                    {reachable === 'distance' ? 'Approach within 100 feet to open.' : rewardHint(inspectedSignalDrop, 100)}
+                  </p>}
+                </>}
               </section>
-            </div>
-          )}
-
-          {radarActive && inspectedSignalDrop && (() => {
-            const { signal } = inspectedSignalDrop;
-            const isCatchable = canOpenNearbyReward(inspectedSignalDrop);
-            const hasDistance = Boolean(coords && inspectedSignalDrop.position);
-            const tier2Unlocked =
-              inspectedSignalDrop.distanceMeters <= 50 ||
-              inspectedSignalDrop.inspected ||
-              isCatchable;
-
-            const rarityBadgeStyle =
-              signal.rarity === 'Epic'
-                ? 'bg-[#EC4899]/25 text-[#F9A8D4] border-[#EC4899]/55 shadow-[0_0_18px_rgba(236,72,153,0.45)]'
-                : signal.rarity === 'Rare'
-                ? 'bg-[#3B82F6]/25 text-[#93C5FD] border-[#3B82F6]/55 shadow-[0_0_16px_rgba(59,130,246,0.4)]'
-                : 'bg-[#10B981]/25 text-[#6EE7B7] border-[#10B981]/50';
-
-            const rewardImage = (caughtImpactReward && signal.brandImage) || `https://images.unsplash.com/${SIGNAL_REWARD_IMAGES[signal.category]}?auto=format&fit=crop&w=900&q=85`;
-
-            return (
-              <div
-                onClick={() => {
-                  setInspectedSignalDropId(null);
-                  setCaughtImpactReward(null);
-                }}
-                className="absolute inset-0 z-[87] bg-black/84 backdrop-blur-xl flex items-center justify-center p-5 pb-24"
-              >
-                <div
-                  onClick={(e) => e.stopPropagation()}
-                  className="relative isolate w-full apple-glass-strong rounded-[34px] p-5 space-y-4 shadow-2xl text-white border border-white/25 max-h-full overflow-y-auto no-scrollbar"
-                >
-                  <div className="pointer-events-none absolute inset-x-0 top-0 -z-10 m-0 h-[280px] overflow-hidden rounded-t-[34px]" aria-hidden="true"
-                    style={{ maskImage: 'linear-gradient(black 15%, transparent 100%)' }}>
-                    <img src={rewardImage} alt="" className="h-full w-full object-cover brightness-[.58]" />
-                  </div>
-                  {/* Top Header */}
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5">
-                      <span className="px-2.5 py-0.5 rounded-full wood-glass-pill-inner text-[10px] font-bold uppercase tracking-wider text-[var(--accent-secondary)]">
-                        {caughtImpactReward
-                          ? 'Opened Reward Reveal'
-                          : isCatchable
-                          ? `Unlocked (${inspectedSignalDrop.distanceFt} ft • ≤ 25 ft)`
-                          : hasDistance ? `Locked · ${inspectedSignalDrop.distanceLabel}` : 'Waiting for GPS'}
-                      </span>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setInspectedSignalDropId(null);
-                        setCaughtImpactReward(null);
-                      }}
-                      className="p-1.5 rounded-full wood-glass-pill hover:bg-[#EF1E5A] cursor-pointer"
-                    >
-                      <X className="w-4 h-4 text-white" />
-                    </button>
-                  </div>
-
-                  {/* Full Catch or Consolation Refund View */}
-                  {caughtImpactReward ? (
-                    caughtImpactReward.status === 'refunded' ? (
-                      <div className="py-2 text-center space-y-3.5">
-                        <div className="mx-auto w-20 h-20 rounded-[26px] red-glass border border-white/35 flex items-center justify-center shadow-lg">
-                          <ShieldAlert className="w-10 h-10 text-white" />
-                        </div>
-                        <div className="space-y-1">
-                          <span className="px-3 py-0.5 rounded-full theme-crimson-pill text-[10px] font-bold uppercase tracking-wider">
-                            Promo Inventory Expired • Trust Refund
-                          </span>
-                          <h3 className="font-editorial text-2xl text-white leading-tight pt-1">
-                            +{caughtImpactReward.consolationPts} pts Consolation!
-                          </h3>
-                          <p className="text-xs text-white/80 leading-relaxed">
-                            The flash promotion at{' '}
-                            <strong className="text-white">
-                              {caughtImpactReward.signal.actualBrand}
-                            </strong>{' '}
-                            just ran out as you arrived, so we refunded your walk with{' '}
-                            <strong className="text-[var(--accent-secondary)]">
-                              +{caughtImpactReward.consolationPts} bonus points
-                            </strong>
-                            .
-                          </p>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={handleRefreshImpactSignals}
-                          className="w-full py-3 rounded-full theme-cta-btn text-xs font-bold cursor-pointer"
-                        >
-                          Scan Next Nearby Signal
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="py-1 text-center space-y-3.5">
-                        <div className="space-y-1 pt-24">
-                          <span
-                            className={`inline-block px-3 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${rarityBadgeStyle}`}
-                          >
-                            {caughtImpactReward.signal.rarity} Partner Drop Opened
-                          </span>
-                          <h3 className="font-editorial text-2xl text-white leading-tight pt-0.5">
-                            {caughtImpactReward.signal.actualBrand}
-                          </h3>
-                          <p className="text-xs font-semibold text-[var(--accent-secondary)]">
-                            {caughtImpactReward.signal.actualTitle}
-                          </p>
-                          <p className="text-[11px] text-white/70">
-                            {caughtImpactReward.signal.actualSubtitle}
-                          </p>
-                        </div>
-
-                        <div className="p-3 rounded-2xl wood-glass-pill-inner flex items-center justify-between gap-2">
-                          <span className="text-[10px] font-semibold uppercase tracking-wider text-white/65">
-                            Impact Promo Code
-                          </span>
-                          <span className="text-xs font-bold tracking-widest text-white">
-                            {caughtImpactReward.signal.code}
-                          </span>
-                        </div>
-
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setInspectedSignalDropId(null);
-                              setCaughtImpactReward(null);
-                              setActiveTab('rewards');
-                            }}
-                            className="flex-1 py-3 rounded-full wood-glass-pill hover:bg-white/15 text-xs font-bold text-white cursor-pointer"
-                          >
-                            View in Wallet
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setInspectedSignalDropId(null);
-                              setCaughtImpactReward(null);
-                            }}
-                            className="flex-1 py-3 rounded-full theme-cta-btn text-xs font-bold cursor-pointer"
-                          >
-                            Done
-                          </button>
-                        </div>
-                      </div>
-                    )
-                  ) : (
-                    /* Pre-Catch Silhouette, Rarity Glow & Coarse Hints View */
-                    <>
-                      <div className="flex flex-col items-center text-center space-y-1 pt-20">
-                        <span className="rounded-full border border-white/25 bg-black/60 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
-                          Brand Hidden
-                        </span>
-                        <div className="pt-1 space-y-0.5">
-                          <div className="text-[11px] font-semibold text-[var(--accent-secondary)]">
-                            {signal.categoryConfidence}
-                          </div>
-                          <h3 className="font-editorial text-2xl text-white leading-tight">
-                            Unknown {signal.category} Reward
-                          </h3>
-                          <p className="text-[11px] text-white/75">
-                            {isCatchable ? signal.payoffLabel : rewardHint(inspectedSignalDrop)}
-                          </p>
-                        </div>
-                      </div>
-
-                      {/* Tiered Distance & Scan Signals Grid */}
-                      <div className="p-3.5 rounded-2xl wood-glass-pill space-y-2.5 text-xs">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-white/65">Value Rarity (50m+)</span>
-                          {tier2Unlocked ? (
-                            <span
-                              className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${rarityBadgeStyle}`}
-                            >
-                              {signal.rarity} (~{signal.discountPct}% off)
-                            </span>
-                          ) : (
-                            <span className="text-[11px] font-semibold text-white/45 blur-[3px] select-none">
-                              Rare Signal
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-white/65">Fuzzy Value Band</span>
-                          {tier2Unlocked ? (
-                            <span className="font-bold text-white">
-                              {signal.fuzzyValueBand}
-                            </span>
-                          ) : (
-                            <span className="text-[11px] font-semibold text-white/45">
-                              Walk within 50m or Scan
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-white/65">Time Left (Expiry)</span>
-                          {tier2Unlocked ? (
-                            <span className="font-semibold text-[var(--accent-secondary)] flex items-center gap-1">
-                              <Clock className="w-3 h-3" />
-                              <span>{signal.timeLeftLabel}</span>
-                            </span>
-                          ) : (
-                            <span className="text-[11px] text-white/45">Locked</span>
-                          )}
-                        </div>
-
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-white/65">Redemption Type</span>
-                          {tier2Unlocked ? (
-                            <span className="font-semibold text-white">
-                              {signal.redemptionType}
-                            </span>
-                          ) : (
-                            <span className="text-[11px] text-white/45">Locked</span>
-                          )}
-                        </div>
-
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-white/65">Brand Tier</span>
-                          {tier2Unlocked ? (
-                            <span className="font-semibold text-white">
-                              {signal.brandTier}
-                            </span>
-                          ) : (
-                            <span className="text-[11px] text-white/45">Locked</span>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Action Buttons: Free Unlimited Inspect + 3 Free Opens / 50 pts Extra Open */}
-                      <div className="space-y-2 pt-0.5">
-                        {!tier2Unlocked && (
-                          <button
-                            type="button"
-                            onClick={() => handleRunDeepSignalScan(inspectedSignalDrop)}
-                            className="w-full py-2.5 px-4 rounded-full wood-glass-pill hover:bg-white/15 text-xs font-bold text-white flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                          >
-                            <Sparkle className="w-3.5 h-3.5 text-[var(--accent-secondary)]" />
-                            <span>Inspect Signal (Free • Unlimited)</span>
-                          </button>
-                        )}
-
-                        {isCatchable ? (
-                          dailySignalOpensLeft > 0 ? (
-                            <button
-                              type="button"
-                              onClick={() => handleOpenImpactDrop(inspectedSignalDrop)}
-                              className="w-full py-3 px-4 rounded-full theme-cta-btn text-xs font-bold flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
-                            >
-                              <Sparkles className="w-3.5 h-3.5" />
-                              <span>
-                                Open Reward ({dailySignalOpensLeft}/3 Free Left Today)
-                              </span>
-                            </button>
-                          ) : points >= 50 ? (
-                            <button
-                              type="button"
-                              onClick={() => handleOpenImpactDrop(inspectedSignalDrop)}
-                              className="w-full py-3 px-4 rounded-full theme-crimson-pill text-xs font-bold flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
-                            >
-                              <Sparkles className="w-3.5 h-3.5" />
-                              <span>
-                                Open Extra Reward (-50 pts • {points} pts available)
-                              </span>
-                            </button>
-                          ) : (
-                            <div className="p-3 rounded-2xl red-glass border border-[#EF1E5A]/60 text-center space-y-1.5">
-                              <div className="text-xs font-bold text-white">
-                                0 Free Opens Left & Under 50 pts ({points} pts)
-                              </div>
-                              <p className="text-[10px] text-white/85 leading-relaxed">
-                                You’ve used your 3 free signal opens today. Connect and chat with people nearby (+50 pts + 5 pts/min) to unlock more signal rewards!
-                              </p>
-                            </div>
-                          )
-                        ) : (
-                          <div className="p-3 rounded-2xl wood-glass-pill-inner border border-white/15 space-y-2">
-                            <div className="flex items-center justify-between gap-2 text-[11px]">
-                              <span className="flex items-center gap-1.5 font-semibold text-white">
-                                <Navigation className="w-3.5 h-3.5 text-[var(--accent-secondary)] animate-pulse shrink-0" />
-                                <span>
-                                  {rewardReach(inspectedSignalDrop.position, position) === 'distance' ? 'Live GPS' : 'Waiting for GPS'}
-                                </span>
-                              </span>
-                              <span className="font-bold text-[var(--accent-secondary)]">
-                                {inspectedSignalDrop.distanceFt} ft away
-                              </span>
-                            </div>
-                            <p className="text-[10px] text-white/70 leading-relaxed">
-                              {dailySignalOpensLeft > 0
-                                ? `Physically walk within 25 ft to open (${dailySignalOpensLeft}/3 free opens left today; 50 pts per extra open).`
-                                : `You’ve used your 3 free opens today—opening this beacon within 25 ft costs 50 pts (you have ${points} pts).`}
-                            </p>
-                          </div>
-                        )}
-                      </div>
-                    </>
-                  )}
-                </div>
-              </div>
-            );
+            </div>;
           })()}
 
           {/* ==================== SHARE SCREEN & CO-WATCH PICKER MODAL ==================== */}
