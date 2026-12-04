@@ -44,3 +44,13 @@ git push -u origin main
 LinkedIn currently lists `r_member_social` as closed to new requests. Enable import only if the LinkedIn app already has access to that permission, `r_liteprofile`, and approval for this use case. Add `https://development.hellow-app.pages.dev/api/linkedin/callback` to the approved redirect URLs in the LinkedIn app. On Cloudflare Pages, use server-side preview bindings for `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET`, `LINKEDIN_FLOW_SECRET` (a random secret of at least 32 characters), and `LINKEDIN_API_VERSION` (an active `YYYYMM` version). The function also needs the existing Supabase URL and publishable key as runtime bindings. Keep secrets in the hosting dashboard.
 
 The import is a one-time action each time the member chooses it. It checks recent posts authored by that member and uses published public text to suggest icebreakers. Members can edit suggestions before saving or explicitly feature one for Nearby. The flow does not retain LinkedIn access tokens.
+
+## Feedico affiliate offers
+
+Use Feedico Managed Partner for tracked retail discounts. Verify the HELLOW site in Partner Settings and confirm each merchant allows distribution through a GPS-gated members' Wallet. Redeem via the tracked Feedico link. Unlocking a discount does not award cash, gift cards, or purchase points.
+
+1. Apply the affiliate rewards migration to the development Supabase project.
+2. Run `node scripts/import-feedico-offers.mjs <approved coupon IDs>` from a secure environment with the Feedico Partner token, Supabase URL, and Supabase service role key. The script stages explicit US offers. Keep these credentials out of Git and frontend configuration.
+3. In Supabase, enable approved offer records and add enabled drop coordinates for appropriate launch locations. Only enable verified offers and maintain their expiration and availability. Unclaimed drop listings expose coordinates only. Authenticated claims use the recent Nearby location already recorded by HELLOW and persist to the member's Wallet.
+4. Enable `VITE_HELLOW_AFFILIATE_REWARDS=true` for the Cloudflare development build after staging and testing. The flag is off by default. Existing GPS checks use approximate device-reported location and are not fraud protection.
+5. For a future Tremendous integration, keep funded fulfillment server-side with separate approval, budgets, and idempotency. Feedico discounts are kept separate from funded payouts. No Tremendous credentials or payout calls are needed for this launch.

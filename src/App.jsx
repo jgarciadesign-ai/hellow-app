@@ -1,3 +1,4 @@
+import { AffiliateOfferCard, useAffiliateRewards } from './AffiliateReward.jsx';
 import LevelBadge from './LevelBadge.jsx';
 import React, { useState, useRef, useEffect } from 'react';
 import { getRewardOdds, getSocialLevelInfo } from './progression.js';
@@ -605,6 +606,11 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
     photo: member.avatar_url, crop: member.avatar_crop, latitude: member.map_lat, longitude: member.map_lon
   })), [nearby]);
   const coords = position?.coords;
+  const affiliate = useAffiliateRewards(client, import.meta.env.VITE_HELLOW_AFFILIATE_REWARDS === 'true', radarActive);
+  const [affiliateDropId, setAffiliateDropId] = useState(null);
+  const [claimingAffiliate, setClaimingAffiliate] = useState(false);
+  const affiliateDrop = affiliate.drops.find(drop => drop.id === affiliateDropId);
+  const affiliateTarget = affiliateDrop && { position: affiliateDrop };
   const defaultMap = { latitude: 42.36, longitude: -71.06 };
   const daylight = useMapDaylight(coords || defaultMap);
   const ownMapPosition = coords ? project(coords.latitude, coords.longitude) : null;
@@ -784,9 +790,26 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
     return () => observer.disconnect();
   }, [activeTab, radarDisplayMode]);
 
+  async function claimAffiliateReward() {
+    if (!radarActive || !affiliateTarget || claimingAffiliate) return;
+    setClaimingAffiliate(true);
+    try {
+      await affiliate.claim(affiliateDropId);
+      setAffiliateDropId(null);
+      setActiveTab('rewards');
+      triggerCelebration(rewardOpeningSound);
+      triggerToast('Offer unlocked and saved to your Wallet.');
+    } catch (error) {
+      triggerToast(error.message);
+    } finally {
+      setClaimingAffiliate(false);
+    }
+  }
+
   function toggleNearby() {
     const enabled = !radarActive;
     if (!enabled) {
+      setAffiliateDropId(null);
       setActiveGiftDrop(null);
       setInspectedSignalDropId(null);
       setCaughtImpactReward(null);
@@ -1435,6 +1458,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   };
 
   const closeAllOverlays = () => {
+    setAffiliateDropId(null);
     setActiveGiftDrop(null);
     setInspectedSignalDropId(null);
     setCaughtImpactReward(null);
@@ -3057,6 +3081,19 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                               );
                             })}
 
+                        {mapCenter && radarActive && !outsideNearby && affiliate.drops.map(drop => (
+                          <button key={drop.id} type="button" aria-label="Affiliate offer"
+                            onClick={event => {
+                              event.stopPropagation();
+                              void prepareCelebrationAudio(rewardOpeningSound).catch(() => {});
+                              setAffiliateDropId(drop.id);
+                            }}
+                            style={rewardMarkerStyle({ position: drop })}
+                            className="pointer-events-auto absolute z-[45] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-[#6EE7B7] bg-[#132A22] p-3 text-white shadow-[0_0_20px_#10B98180]">
+                            <ShoppingBag className="size-4" aria-hidden="true" />
+                          </button>
+                        ))}
+
                         {/* Impact.com Partner Signal Silhouettes (Tiered Distance + Rarity Glow) */}
                         {mapCenter && radarActive && !outsideNearby &&
                           impactSignalDrops
@@ -3640,6 +3677,13 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                     </div>
                   );
                 })()}
+
+                {affiliate.wallet.length > 0 && (
+                  <section aria-label="Affiliate offers" className="space-y-3 border-t border-white/10 pt-3">
+                    <h3 className="font-editorial text-lg">Affiliate offers</h3>
+                    {affiliate.wallet.map(offer => <AffiliateOfferCard key={offer.id} offer={offer} />)}
+                  </section>
+                )}
 
                 {/* ==================== SECTION 2: UNLOCKABLE PARTNER REWARDS ==================== */}
                 <div className="space-y-3 pt-2 border-t border-white/10">
@@ -5278,6 +5322,28 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
           )}
 
           {/* ==================== IMPACT.COM PARTNER SIGNAL INSPECT & TIERED REVEAL MODAL ==================== */}
+          {affiliateTarget && radarActive && activeTab === 'radar' && (
+            <div className="absolute inset-0 z-[70] grid place-items-center bg-black/70 px-5 pb-20"
+              onClick={() => setAffiliateDropId(null)}>
+              <section role="dialog" aria-modal="true" aria-label="Affiliate offer" onClick={event => event.stopPropagation()}
+                className="apple-glass-strong w-full space-y-4 rounded-[30px] p-5">
+                <div className="flex items-center justify-between">
+                  <h3 className="font-editorial text-xl">Nearby affiliate offer</h3>
+                  <button type="button" aria-label="Close offer" onClick={() => setAffiliateDropId(null)}
+                    className="wood-glass-pill rounded-full p-2"><X className="size-4" /></button>
+                </div>
+                <p className="text-xs text-white/75">
+                  {canOpenNearbyReward(affiliateTarget) ? 'Unlock this offer and save it to your Wallet.' : rewardHint(affiliateTarget)}
+                </p>
+                <button type="button" disabled={claimingAffiliate || !canOpenNearbyReward(affiliateTarget)}
+                  onClick={() => void claimAffiliateReward()}
+                  className="theme-cta-btn w-full rounded-full py-3 text-sm font-semibold disabled:opacity-50">
+                  {claimingAffiliate ? 'Unlocking…' : 'Unlock offer'}
+                </button>
+              </section>
+            </div>
+          )}
+
           {radarActive && inspectedSignalDrop && (() => {
             const { signal } = inspectedSignalDrop;
             const isCatchable = canOpenNearbyReward(inspectedSignalDrop);
