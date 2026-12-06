@@ -56,6 +56,7 @@ export function useAffiliateRewards(client, nearby) {
 
 export function SignalRedemption({ offer }) {
   const [copied, setCopied] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const expired = offer.expires_at && Date.parse(offer.expires_at) <= Date.now();
   return (
     <div className="wood-glass-pill-inner space-y-2 rounded-2xl p-2.5 text-xs">
@@ -63,7 +64,18 @@ export function SignalRedemption({ offer }) {
       {offer.terms && <p className="whitespace-pre-wrap text-white/75">{offer.terms}</p>}
       {offer.minimum_order?.value != null && <p>Minimum purchase {offer.minimum_order.value} {offer.minimum_order.currency}</p>}
       {offer.expires_at && <p>Expires {new Date(offer.expires_at).toLocaleString()}</p>}
-      {offer.test_mode ? <p>Feedico test offer. Online redemption is unavailable.</p>
+      {offer.test_mode ? <>
+        <p>Test Signal · No purchase or merchant redemption.</p>
+        <button type="button" className="wood-glass-pill rounded-full px-3 py-1"
+          aria-expanded={previewOpen} onClick={() => setPreviewOpen(open => !open)}>
+          {previewOpen ? 'Close test redemption' : 'Open test redemption'}
+        </button>
+        {previewOpen && <div role="status" className="space-y-1 rounded-xl border border-white/15 p-3">
+          <strong>Test redemption preview</strong>
+          <p>{offer.merchant} · {offer.title}</p>
+          <p>This preview records no purchase or affiliate commission.</p>
+        </div>}
+      </>
         : expired || !offer.redeemable ? <p>{expired ? 'Expired' : 'Offer unavailable'}</p>
         : <>
             {offer.code && <div className="flex flex-wrap items-center justify-between gap-2">

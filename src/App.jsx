@@ -3914,7 +3914,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                     <h3 className="font-editorial text-2xl">Unknown Retail Reward</h3>
                   </div>
                   <div className="wood-glass-pill space-y-2 rounded-2xl p-3.5 text-xs">
-                    {inspectedSignalDrop.test_mode && <p>Feedico test offer</p>}
+                    {inspectedSignalDrop.test_mode && <p>Test Signal · No merchant redemption</p>}
                     <div className="flex justify-between"><span>Redemption Type</span><strong>Online Purchase</strong></div>
                     {inspected && inspectedSignalDrop.expires_at && <div className="flex justify-between"><span>Expires</span><strong>{new Date(inspectedSignalDrop.expires_at).toLocaleDateString()}</strong></div>}
                   </div>
