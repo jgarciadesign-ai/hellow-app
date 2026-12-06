@@ -363,13 +363,13 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   const [featuredIcebreaker, setFeaturedIcebreaker] = useState(null);
   useEffect(() => {
     let active = true;
-    client.from('hellow_featured_icebreakers').select('title,prompt').eq('user_id', profile.id).maybeSingle()
+    client.from('hellow_featured_icebreakers').select('title,prompt,card_id').eq('user_id', profile.id).maybeSingle()
       .then(({ data }) => { if (active && data) setFeaturedIcebreaker(data); });
     return () => { active = false; };
   }, [client, profile.id]);
 
   async function setNearbyIcebreaker(card) {
-    const record = card ? { user_id: profile.id, title: card.title.slice(0, 80), prompt: card.prompt.slice(0, 280) } : null;
+    const record = card ? { user_id: profile.id, title: card.title.slice(0, 80), prompt: card.prompt.slice(0, 280), card_id: card.id } : null;
     const table = client.from('hellow_featured_icebreakers');
     const { error } = await (record ? table.upsert(record) : table.delete().eq('user_id', profile.id));
     if (error) { triggerToast('Could not update your nearby icebreaker.'); return; }
@@ -905,11 +905,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   const userConnectionsCount = profile.connections_count;
   const [showEditProfileModal, setShowEditProfileModal] = useState(false);
   const [showAccountDetails, setShowAccountDetails] = useState(false);
-  const returnFromSocial = useRef(new URLSearchParams(window.location.search).has('socialImport')).current;
-  const [showAddIcebreakerModal, setShowAddIcebreakerModal] = useState(returnFromSocial);
-  useEffect(() => {
-    if (returnFromSocial) setActiveTab('persona');
-  }, [returnFromSocial]);
+  const [showAddIcebreakerModal, setShowAddIcebreakerModal] = useState(false);
   const [showShareContactModal, setShowShareContactModal] = useState(false);
 
   const profilePhoto = profile.avatar_url;
@@ -924,6 +920,26 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   const customMediaInputRef = useRef(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [myCards, setMyCards] = useState([]);
+  const [cardAction, setCardAction] = useState(false);
+  const [pendingDeleteCard, setPendingDeleteCard] = useState(null);
+  function icebreakerFromRow(row) {
+    return { id: row.id, title: row.title, prompt: row.prompt, source: row.source,
+      active: row.is_active, isCustom: row.is_custom, media: row.media_payload };
+  }
+  useEffect(() => {
+    let active = true;
+    client.from('icebreaker_cards').select('*').eq('user_id', profile.id).order('created_at', { ascending: false })
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (error) triggerToast('Could not load your icebreakers.');
+        else setMyCards(current => {
+          const saved = data.map(icebreakerFromRow);
+          return [...current.filter(card => !saved.some(row => row.id === card.id)), ...saved];
+        });
+      });
+    return () => { active = false; };
+  }, [client, profile.id]);
+
 
   const [points, setPoints] = useState(profile.points);
   const [dismissedAdIds, setDismissedAdIds] = useState([]);
@@ -1151,57 +1167,30 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
     triggerToast(customToastMsg || 'Live Party Share ended for everyone.');
   };
 
-  const handleSynthesizeIcebreakers = () => {
+  async function saveIcebreaker() {
+    if (isGenerating) return;
+    const title = customIcebreakerTitle.trim();
+    const prompt = customMilestone.trim();
+    if (!title || !prompt) { triggerToast('Enter a title and a prompt.'); return; }
+    const media = customMediaType === 'image' && customImagePreview
+      ? { type: 'image', url: customImagePreview, crop: customImageCrop }
+      : customMediaType === 'video' ? parseVideoAttachment(customVideoUrl) : null;
     setIsGenerating(true);
-    setTimeout(() => {
-      let attachedMedia = null;
-      if (customMediaType === 'image' && customImagePreview) {
-        attachedMedia = {
-          type: 'image',
-          url: customImagePreview,
-          crop: { ...customImageCrop },
-          caption: customMilestone.trim() || 'Custom Persona visual highlight.',
-          timestamp: 'Added just now'
-        };
-      } else if (customMediaType === 'video' && customVideoUrl.trim()) {
-        const parsedVideo = parseVideoAttachment(customVideoUrl);
-        if (parsedVideo) {
-          attachedMedia = {
-            ...parsedVideo,
-            caption: customMilestone.trim() || 'Custom Persona video clip.',
-            timestamp: 'Added just now'
-          };
-        }
-      }
-
-      const newCard = {
-        id: `c-${Date.now()}`,
-        source: 'Custom Icebreaker',
-        title: customIcebreakerTitle.trim() || 'Personal Prompt',
-        prompt: customMilestone.trim()
-          ? customMilestone.trim()
-          : 'Exploring creative tech, independent cinema, and great coffee.',
-        active: true,
-        isCustom: true,
-        ...(attachedMedia ? { media: attachedMedia } : {})
-      };
-
-      setMyCards((prev) => [newCard, ...prev]);
-      setIsGenerating(false);
+    try {
+      const { data, error } = await client.from('icebreaker_cards').insert({
+        user_id: profile.id, title, prompt, is_custom: true, media_payload: media
+      }).select().single();
+      if (error) { triggerToast('Could not save your icebreaker. Try again.'); return; }
+      setMyCards(current => [icebreakerFromRow(data), ...current.filter(card => card.id !== data.id)]);
       setShowAddIcebreakerModal(false);
-      setCustomIcebreakerTitle('');
-      setCustomMilestone('');
-      setCustomMediaType('none');
-      setCustomImagePreview('');
-      setCustomImageCrop({ zoom: 1.0, x: 50, y: 50 });
-      setCustomVideoUrl('');
-      triggerToast('Icebreaker added to your profile.');
-    }, 300);
-  };
+      triggerToast('Icebreaker saved to your account.');
+    } finally { setIsGenerating(false); }
+  }
 
   const handleCustomImageUpload = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (file.size > 2 * 1024 * 1024) { triggerToast('Choose an icebreaker photo under 2 MB.'); return; }
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
@@ -1213,11 +1202,20 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
     reader.readAsDataURL(file);
   };
 
-  const toggleCardVisibility = (id) => {
-    setMyCards((prev) =>
-      prev.map((card) => (card.id === id ? { ...card, active: !card.active } : card))
-    );
-  };
+  async function changeIcebreaker(card, remove = false) {
+    if (cardAction) return;
+    setCardAction(true);
+    try {
+      const query = client.from('icebreaker_cards');
+      const { error } = await (remove ? query.delete() : query.update({ is_active: !card.active })).eq('id', card.id).eq('user_id', profile.id);
+      if (error) { triggerToast(remove ? 'Could not delete your icebreaker.' : 'Could not update your icebreaker.'); return; }
+      setMyCards(current => remove ? current.filter(item => item.id !== card.id)
+        : current.map(item => item.id === card.id ? { ...item, active: !card.active } : item));
+      if ((remove || card.active) && featuredIcebreaker?.card_id === card.id) setFeaturedIcebreaker(null);
+      setPendingDeleteCard(null);
+      if (remove) triggerToast('Icebreaker deleted.');
+    } finally { setCardAction(false); }
+  }
 
   useEffect(() => {
     setDisplayName(profile.display_name);
@@ -2712,31 +2710,6 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                     </div>
                   </div>
 
-                    <section aria-label="Live conversations" className="apple-glass space-y-3 rounded-[26px] p-4">
-                      <div className="flex items-center justify-between gap-2">
-                        <h3 className="text-xs font-semibold uppercase tracking-wider text-white/75">{liveRoom ? `Live conversation · ${liveMembers.length + 1} people` : 'Live conversations'}</h3>
-                        <button type="button" className="wood-glass-pill rounded-full px-3 py-1 text-xs" onClick={() => setShowQuickConnectSheet(true)}>+ Connect</button>
-                      </div>
-                      {!activeRooms.length && <p className="text-xs text-white/70">Wave to someone nearby, then each shake your own phone to start a conversation.</p>}
-                      {activeRooms.map(room => {
-                        const seconds = Math.max(0, Math.floor((Date.now() - Date.parse(room.started_at)) / 1000));
-                        return <article key={room.session_id} className="red-glass space-y-3 rounded-2xl p-3">
-                          <div className="flex items-center gap-3">
-                            <div className="flex -space-x-1.5">
-                              {liveMembers.slice(0, 4).map(member => <ProfileImage key={member.id}
-                                src={peers.find(peer => peer.id === member.id)?.photo} alt={member.name} className="party-avatar size-8 shrink-0 rounded-full border border-white/35 object-cover" />)}
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <p className="font-semibold">{liveMembers.map(member => member.name).join(", ")}</p>
-                              <p className="text-xs text-white/75">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')} · +5 pts/min</p>
-                            </div>
-                            <button type="button" onClick={() => void actOnConversation(room.peer_id, 'end')} className="theme-crimson-pill rounded-full px-3 py-2 text-xs">End</button>
-                          </div>
-                          <button type="button" onClick={() => setPartyRoomId(room.session_id)} className="theme-cta-btn w-full rounded-full px-3 py-2 text-sm font-semibold">Party Share</button>
-                        </article>;
-                      })}
-                    </section>
-
                     {/* My Icebreakers & Persona Highlights */}
                     <div className="space-y-2.5 pt-1">
                       <div className={`flex items-center px-1 ${myCards.length === 0 ? 'flex-col gap-4 py-3' : 'justify-between gap-2'}`}>
@@ -2758,7 +2731,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                             : 'px-3 py-1 text-[10px]'}`}
                         >
                           <Plus className={myCards.length === 0 ? 'h-4 w-4' : 'h-3 w-3'} />
-                          <span>Icebreaker</span>
+                          <span>My Icebreaker</span>
                         </button>
                       </div>
 
@@ -2785,9 +2758,9 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                               <button
                                 type="button"
                                 onClick={() => {
-                                  if (card.active && featuredIcebreaker?.title === card.title && featuredIcebreaker?.prompt === card.prompt) void setNearbyIcebreaker(null);
-                                  toggleCardVisibility(card.id);
+                                  void changeIcebreaker(card);
                                 }}
+                                disabled={cardAction}
                                 className="px-2.5 py-0.5 rounded-full wood-glass-pill-inner text-[10px] font-semibold text-white cursor-pointer"
                               >
                                 {card.active ? 'Visible' : 'Hidden'}
@@ -2795,9 +2768,9 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                               <button
                                 type="button"
                                 onClick={() => {
-                                  if (featuredIcebreaker?.title === card.title && featuredIcebreaker?.prompt === card.prompt) void setNearbyIcebreaker(null);
-                                  setMyCards(prev => prev.filter(item => item.id !== card.id));
+                                  setPendingDeleteCard(card.id);
                                 }}
+                                disabled={cardAction}
                                 className="p-1 rounded-full wood-glass-pill-inner hover:bg-[#EF1E5A] text-white cursor-pointer"
                                 title="Delete card"
                               >
@@ -2806,6 +2779,11 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                             </div>
                           </div>
 
+                          {pendingDeleteCard === card.id && <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <span>Delete this icebreaker?</span>
+                            <button type="button" disabled={cardAction} onClick={() => void changeIcebreaker(card, true)} className="theme-crimson-pill rounded-full px-3 py-1">Delete icebreaker</button>
+                            <button type="button" disabled={cardAction} onClick={() => setPendingDeleteCard(null)} className="wood-glass-pill rounded-full px-3 py-1">Cancel</button>
+                          </div>}
                           {card.title && (
                             <h4 className="font-editorial text-base text-white leading-snug">
                               {card.title}
@@ -2818,6 +2796,31 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                         </div>
                       ))}
                     </div>
+                    <section aria-label="Live conversations" className="apple-glass space-y-3 rounded-[26px] p-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="text-xs font-semibold uppercase tracking-wider text-white/75">{liveRoom ? `Live conversation · ${liveMembers.length + 1} people` : 'Live conversations'}</h3>
+                        <button type="button" className="wood-glass-pill rounded-full px-3 py-1 text-xs" onClick={() => setShowQuickConnectSheet(true)}>+ Connect</button>
+                      </div>
+                      {!activeRooms.length && <p className="text-xs text-white/70">Wave to someone nearby, then each shake your own phone to start a conversation.</p>}
+                      {activeRooms.map(room => {
+                        const seconds = Math.max(0, Math.floor((Date.now() - Date.parse(room.started_at)) / 1000));
+                        return <article key={room.session_id} className="red-glass space-y-3 rounded-2xl p-3">
+                          <div className="flex items-center gap-3">
+                            <div className="flex -space-x-1.5">
+                              {liveMembers.slice(0, 4).map(member => <ProfileImage key={member.id}
+                                src={peers.find(peer => peer.id === member.id)?.photo} alt={member.name} className="party-avatar size-8 shrink-0 rounded-full border border-white/35 object-cover" />)}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <p className="font-semibold">{liveMembers.map(member => member.name).join(", ")}</p>
+                              <p className="text-xs text-white/75">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')} · +5 pts/min</p>
+                            </div>
+                            <button type="button" onClick={() => void actOnConversation(room.peer_id, 'end')} className="theme-crimson-pill rounded-full px-3 py-2 text-xs">End</button>
+                          </div>
+                          <button type="button" onClick={() => setPartyRoomId(room.session_id)} className="theme-cta-btn w-full rounded-full px-3 py-2 text-sm font-semibold">Party Share</button>
+                        </article>;
+                      })}
+                    </section>
+
                   </div>
               </div>
             )}
@@ -3509,7 +3512,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                     <button type="button" onClick={onManageAccount} className="wood-glass-pill rounded-xl px-3 py-2 text-xs font-semibold">Manage account</button>
                     <button type="button" disabled={signingOut} onClick={onSignOut} className="hellow-app-signout rounded-xl wood-glass-pill px-3 py-2 text-xs font-semibold disabled:opacity-60">Sign out</button>
                   </div>
-                  <SocialIcebreakers client={client} showPlatforms />
+                  <SocialIcebreakers client={client} showPlatforms manualOnly />
 
                   <InterestPicker preferences={preferences} notify={triggerToast} />
 
@@ -3661,12 +3664,6 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                   </div>
 
                   <div className="flex-1 overflow-y-auto no-scrollbar px-5 py-4 space-y-4">
-                    <SocialIcebreakers client={client} returnFromImport={returnFromSocial}
-                      onDraft={({ title, prompt }) => {
-                        setCustomIcebreakerTitle(title);
-                        setCustomMilestone(prompt);
-                        document.getElementById('icebreaker-title')?.focus();
-                      }} />
                     <form
                       id="custom-icebreaker-form"
                       onSubmit={(e) => {
@@ -3675,7 +3672,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                           triggerToast('Enter an icebreaker title and description first.');
                           return;
                         }
-                        handleSynthesizeIcebreakers();
+                        void saveIcebreaker();
                       }}
                       className="space-y-3 pt-1 border-t border-white/10"
                     >

@@ -33,7 +33,7 @@ async function linkedInRequest(client, action) {
 
 const platforms = ['LinkedIn', 'Instagram', 'Facebook', 'TikTok', 'X (Twitter)'];
 
-export default function SocialIcebreakers({ client, returnFromImport = false, onDraft, showPlatforms = false }) {
+export default function SocialIcebreakers({ client, returnFromImport = false, onDraft, showPlatforms = false, manualOnly = false }) {
   const [available, setAvailable] = useState(false);
   const [busy, setBusy] = useState(returnFromImport);
   const [text, setText] = useState('');
@@ -42,14 +42,14 @@ export default function SocialIcebreakers({ client, returnFromImport = false, on
   const importRequest = useRef(null);
 
   useEffect(() => {
-    if (!showPlatforms) return;
+    if (!showPlatforms || manualOnly) return;
     const controller = new AbortController();
     fetch('/api/linkedin/status', { signal: controller.signal })
       .then(response => response.ok ? response.json() : {})
       .then(result => setAvailable(result.configured === true))
       .catch(() => {});
     return () => controller.abort();
-  }, [showPlatforms]);
+  }, [showPlatforms, manualOnly]);
 
   useEffect(() => {
     if (!returnFromImport || !new URLSearchParams(window.location.search).has('socialImport')) return;
