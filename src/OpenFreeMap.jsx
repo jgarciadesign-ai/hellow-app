@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Map as MapLibreMap, setWorkerUrl } from 'maplibre-gl';
+import { buildingColor, discoveryStyle } from './discoveryStyle.js';
 import { project, visibleStreetTiles } from './liveMap.js';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -7,22 +8,23 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 setWorkerUrl(workerUrl);
 
 export default function OpenFreeMap({ coords, size, daylight, scale = 1, in3D, onReady, onProjection }) {
-  const styleUrl = `https://tiles.openfreemap.org/styles/${daylight ? 'bright' : 'dark'}`;
+
   const element = useRef(null);
   const map = useRef(null);
-  const style = useRef('');
-  const initial = useRef({ coords, styleUrl, scale });
+  const theme = useRef(daylight);
+  const initial = useRef({ coords, daylight, scale });
   const pitched = useRef(false);
   const [renderState, setRenderState] = useState("loading");
 
   useEffect(() => {
     const { latitude, longitude } = initial.current.coords;
-    style.current = initial.current.styleUrl;
     let instance;
     try {
       instance = new MapLibreMap({
         container: element.current, center: [longitude, latitude], zoom: 17 + Math.log2(initial.current.scale),
-        style: style.current, interactive: false, attributionControl: false,
+        style: 'https://tiles.openfreemap.org/styles/bright',
+        transformStyle: (_, source) => discoveryStyle(initial.current.daylight, source),
+        interactive: false, attributionControl: false,
         renderWorldCopies: false
       });
       map.current = instance;
@@ -38,7 +40,7 @@ export default function OpenFreeMap({ coords, size, daylight, scale = 1, in3D, o
           filter: ['has', 'render_height'],
           layout: { visibility: pitched.current ? 'visible' : 'none' },
           paint: {
-            'fill-extrusion-color': /styles\/bright$/.test(style.current) ? '#c4bdbb' : '#323149',
+            'fill-extrusion-color': buildingColor(theme.current),
             'fill-extrusion-height': ['get', 'render_height'],
             'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
             'fill-extrusion-opacity': .82
@@ -72,12 +74,14 @@ export default function OpenFreeMap({ coords, size, daylight, scale = 1, in3D, o
   }, []);
 
   useEffect(() => {
-    if (map.current && style.current !== styleUrl) {
-      setRenderState('fallback');
-      map.current.setStyle(styleUrl);
-      style.current = styleUrl;
+    if (map.current && theme.current !== daylight) {
+      theme.current = daylight;
+      map.current.setStyle('https://tiles.openfreemap.org/styles/bright', {
+        diff: false,
+        transformStyle: (_, source) => discoveryStyle(daylight, source)
+      });
     }
-  }, [styleUrl]);
+  }, [daylight]);
 
   useEffect(() => {
     onReady(renderState === 'ready');
