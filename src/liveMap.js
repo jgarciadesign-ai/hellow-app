@@ -62,14 +62,14 @@ export function updateRewardLocation(drop, coords) {
 }
 
 // Place approximate coordinates inside the visible map and keep overlapping portraits tappable.
-export function nearbyPinOffsets(peers, center, { width, height }, selfOffset = { x: 0, y: 0 }, panning = false, scale = 1) {
+export function nearbyPinOffsets(peers, center, { width, height }, selfOffset = { x: 0, y: 0 }, panning = false, scale = 1, projection = null) {
   const maxX = Math.max(0, width / 2 - 32);
   const minY = Math.min(0, 240 - height / 2);
   const maxY = Math.max(0, height / 2 - 140);
   const points = [selfOffset];
   return peers.flatMap(peer => {
     const raw = screenOffset(center, project(peer.latitude, peer.longitude));
-    const offset = { x: raw.x * scale, y: raw.y * scale };
+    const offset = projection?.(peer) ?? { x: raw.x * scale, y: raw.y * scale };
     const bound = ({ x, y }) => ({
       x: Math.min(maxX, Math.max(-maxX, x)),
       y: Math.min(maxY, Math.max(minY, y))

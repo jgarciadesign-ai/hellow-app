@@ -6,12 +6,13 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 
 setWorkerUrl(workerUrl);
 
-export default function OpenFreeMap({ coords, size, daylight, scale = 1 }) {
+export default function OpenFreeMap({ coords, size, daylight, scale = 1, in3D, onReady, onProjection }) {
   const styleUrl = `https://tiles.openfreemap.org/styles/${daylight ? 'bright' : 'dark'}`;
   const element = useRef(null);
   const map = useRef(null);
   const style = useRef('');
   const initial = useRef({ coords, styleUrl, scale });
+  const pitched = useRef(false);
   const [renderState, setRenderState] = useState("loading");
 
   useEffect(() => {
@@ -25,6 +26,36 @@ export default function OpenFreeMap({ coords, size, daylight, scale = 1 }) {
         renderWorldCopies: false
       });
       map.current = instance;
+      instance.on('style.load', () => {
+        if (!instance.getSource('openmaptiles') || instance.getLayer('hellow-building-heights')) return;
+        const firstLabel = instance.getStyle().layers.find(layer => layer.type === 'symbol')?.id;
+        instance.addLayer({
+          id: 'hellow-building-heights',
+          type: 'fill-extrusion',
+          source: 'openmaptiles',
+          'source-layer': 'building',
+          minzoom: 15,
+          filter: ['has', 'render_height'],
+          layout: { visibility: pitched.current ? 'visible' : 'none' },
+          paint: {
+            'fill-extrusion-color': /styles\/bright$/.test(style.current) ? '#c4bdbb' : '#323149',
+            'fill-extrusion-height': ['get', 'render_height'],
+            'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
+            'fill-extrusion-opacity': .82
+          }
+        }, firstLabel);
+      });
+      let lastCamera = '';
+      instance.on('move', () => {
+        if (!pitched.current) return;
+        const key = [instance.getCenter().toString(), instance.getZoom(), instance.getPitch(), instance.getBearing()].join(':');
+        if (lastCamera === key) return;
+        lastCamera = key;
+        onProjection(() => ({ latitude, longitude }) => {
+          const point = instance.project([longitude, latitude]);
+          return { x: point.x - element.current.clientWidth / 2, y: point.y - element.current.clientHeight / 2 };
+        });
+      });
       instance.on('sourcedata', event => {
         if (event.sourceId === 'openmaptiles' && event.tile?.hasData()) {
           instance.once('render', () => setRenderState('ready'));
@@ -47,6 +78,22 @@ export default function OpenFreeMap({ coords, size, daylight, scale = 1 }) {
       style.current = styleUrl;
     }
   }, [styleUrl]);
+
+  useEffect(() => {
+    onReady(renderState === 'ready');
+    return () => onReady(false);
+  }, [renderState, onReady]);
+
+  useEffect(() => {
+    pitched.current = in3D;
+    const instance = map.current;
+    if (!instance) return;
+    if (instance.getLayer('hellow-building-heights')) {
+      instance.setLayoutProperty('hellow-building-heights', 'visibility', in3D ? 'visible' : 'none');
+    }
+    instance.easeTo({ pitch: in3D ? 47 : 0, bearing: 0, duration: 420 });
+    if (!in3D) onProjection(null);
+  }, [in3D, onProjection]);
 
   useLayoutEffect(() => {
     map.current?.jumpTo({ center: [coords.longitude, coords.latitude], zoom: 17 + Math.log2(scale) });

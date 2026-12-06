@@ -4,12 +4,6 @@ export function useAffiliateRewards(client, nearby) {
   const [drops, setDrops] = useState([]);
   const [wallet, setWallet] = useState([]);
 
-  const refresh = useCallback(async () => {
-    if (!nearby) return;
-    const { data, error } = await client.rpc('hellow_list_affiliate_drops');
-    setDrops(error ? [] : data || []);
-  }, [client, nearby]);
-
   const refreshWallet = useCallback(async () => {
     const { data } = await client.rpc('hellow_list_affiliate_wallet');
     if (data) setWallet(data);
@@ -27,10 +21,27 @@ export function useAffiliateRewards(client, nearby) {
       setDrops([]);
       return;
     }
+    const controller = new AbortController();
+    let pending = false;
+    async function refresh() {
+      if (pending || document.hidden || controller.signal.aborted) return;
+      pending = true;
+      try {
+        const { data, error } = await client.rpc('hellow_list_affiliate_drops').abortSignal(controller.signal);
+        if (!controller.signal.aborted && !error) setDrops(data || []);
+      } finally {
+        pending = false;
+      }
+    }
     void refresh();
     const timer = setInterval(refresh, 6000);
-    return () => clearInterval(timer);
-  }, [nearby, refresh]);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      clearInterval(timer);
+      controller.abort();
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [client, nearby]);
 
   async function claim(id) {
     const { data: offer, error } = await client.rpc('hellow_claim_affiliate_drop', { p_drop: id });
@@ -40,7 +51,7 @@ export function useAffiliateRewards(client, nearby) {
     return data?.find(item => item.id === offer) || null;
   }
 
-  return { drops, wallet, claim, refresh };
+  return { drops, wallet, claim };
 }
 
 export function SignalRedemption({ offer }) {

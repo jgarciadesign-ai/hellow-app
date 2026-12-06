@@ -163,13 +163,25 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   const [carouselIndex, setCarouselIndex] = useState(0);
   const [carouselTouchStartX, setCarouselTouchStartX] = useState(null);
   const [mapLocationError, setMapLocationError] = useState('');
+  const [signalsOpen, setSignalsOpen] = useState(false);
+  const [wants3D, setWants3D] = useState(false);
+  const [mapReady, setMapReady] = useState(false);
+  const [followScale, setFollowScale] = useState(1);
+  const [projection, setProjection] = useState(null);
+  const mapIn3D = wants3D && mapReady;
   const [mapSize, setMapSize] = useState({ width: 0, height: 0 });
   const mapSurface = useRef(null);
+  const recenterFrame = useRef(null);
+  useEffect(() => () => cancelAnimationFrame(recenterFrame.current), []);
+  useEffect(() => {
+    setSignalsOpen(false);
+    cancelAnimationFrame(recenterFrame.current);
+  }, [activeTab, radarDisplayMode]);
   const mapPointers = useRef(new Map());
   const gesture = useRef(null);
   const [pannedCamera, setPannedCamera] = useState(null);
   const pannedCenter = pannedCamera?.center;
-  const mapScale = pannedCamera?.scale || 1;
+  const mapScale = pannedCamera?.scale || followScale;
   const position = useLivePosition(true, setMapLocationError);
   const { address: location, failed: addressFailed } = useLiveAddress(radarActive, position);
   const { peers: nearby, status: nearbyStatus } = useNearby(client, radarActive, position);
@@ -183,19 +195,6 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   const coords = position?.coords;
   const sponsors = useSponsors(client, radarActive);
   const [selectedSponsor, setSelectedSponsor] = useState(null);
-  const [networkingOnly, setNetworkingOnly] = useState(false);
-  const [networkers, setNetworkers] = useState([]);
-  useEffect(() => {
-    if (!radarActive || !networkingOnly) return;
-    let active = true;
-    async function refresh() {
-      const { data } = await client.rpc('hellow_nearby_networkers');
-      if (active) setNetworkers(data || []);
-    }
-    void refresh();
-    const timer = setInterval(refresh, 12000);
-    return () => { active = false; clearInterval(timer); };
-  }, [client, radarActive, networkingOnly]);
   const trackSponsor = React.useCallback(async (id, action) => {
     await client.rpc('hellow_sponsor_interaction', { p_campaign: id, p_action: action });
   }, [client]);
@@ -214,6 +213,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   const viewCoords = mapCenter && unproject(mapCenter);
   const ownMapOffset = mapCenter && scaledMapOffset(ownMapPosition);
   function scaledMapOffset(target) {
+    if (mapIn3D && projection) return projection(unproject(target));
     const { x, y } = screenOffset(mapCenter, target);
     return { x: x * mapScale, y: y * mapScale };
   }
@@ -229,8 +229,32 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
       span: Math.hypot(first.x - second.x, first.y - second.y) };
   }
 
+  function recenterMap() {
+    if (!ownMapPosition || !pannedCenter) return;
+    cancelAnimationFrame(recenterFrame.current);
+    setFollowScale(mapScale);
+    const offset = screenOffset(ownMapPosition, pannedCenter);
+    const start = performance.now();
+    const duration = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 400;
+    function animate(now) {
+      const fraction = Math.min(1, (now - start) / duration);
+      if (fraction === 1) {
+        setPannedCamera(null);
+        return;
+      }
+      const remaining = (1 - fraction) ** 3;
+      setPannedCamera({ scale: mapScale, center: {
+        x: ownMapPosition.x + offset.x * remaining,
+        y: ownMapPosition.y + offset.y * remaining
+      } });
+      recenterFrame.current = requestAnimationFrame(animate);
+    }
+    recenterFrame.current = requestAnimationFrame(animate);
+  }
+
   function startMapDrag(event) {
     if (!mapCenter || event.button !== 0 || event.target.closest('button, a') || mapPointers.current.size >= 2) return;
+    cancelAnimationFrame(recenterFrame.current);
     event.currentTarget.setPointerCapture(event.pointerId);
     mapPointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     gesture.current = { ...mapGesture(), center: mapCenter, scale: mapScale, active: false };
@@ -978,24 +1002,9 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   };
 
   const visiblePeers = peers;
-  const discoveryPeers = networkingOnly ? peers.filter(peer => networkers.includes(peer.id)) : peers;
-
-  // Interleave sponsored ads into the Cards carousel every 2 profiles for natural monetization
-  const activeCardAds = REWARD_SPONSORED_ADS.filter(
-    (ad) => !dismissedAdIds.includes(ad.id)
-  );
-  const carouselSlides = [];
-  discoveryPeers.forEach((peer, idx) => {
-    carouselSlides.push({ kind: 'peer', id: peer.id, peer });
-    if ((idx + 1) % 2 === 0 && activeCardAds.length > 0) {
-      const adItem = activeCardAds[Math.floor(idx / 2) % activeCardAds.length];
-      carouselSlides.push({
-        kind: 'ad',
-        id: `carousel-${adItem.id}-${idx}`,
-        ad: adItem
-      });
-    }
-  });
+  const nearbySponsors = sponsors.slice(0, peers.length ? 1 : 2);
+  const carouselSlides = peers.map(peer => ({ kind: 'peer', id: peer.id, peer }));
+  carouselSlides.splice(2, 0, ...nearbySponsors.map(sponsor => ({ kind: 'sponsor', id: sponsor.id, sponsor })));
 
   const stepCarousel = (dir) => {
     if (!carouselSlides.length) return;
@@ -2122,14 +2131,6 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
 
                 {radarDisplayMode === 'cards' ? (
                   <div className="flex-1 flex flex-col justify-between pt-1 pb-24 select-none">
-                    {radarActive && <div className="flex flex-wrap gap-2 pt-1">
-                      <button type="button" aria-pressed={networkingOnly}
-                        className={`rounded-full px-3 py-1.5 text-xs ${networkingOnly ? 'theme-cta-btn' : 'wood-glass-pill'}`}
-                        onClick={() => { setNetworkingOnly(!networkingOnly); setCarouselIndex(0); }}>Networking</button>
-                      {sponsors.slice(0, peers.length ? 1 : 2).map(sponsor =>
-                        <button key={sponsor.id} type="button" className="wood-glass-pill rounded-full px-3 py-1.5 text-xs"
-                          onClick={() => openSponsor(sponsor)}>Sponsored · {sponsor.brand_name}</button>)}
-                    </div>}
                     {!radarActive ? (
                       <div className="my-auto apple-glass rounded-3xl p-6 text-center space-y-3">
                         <div className="w-12 h-12 rounded-2xl wood-glass-pill-inner mx-auto flex items-center justify-center text-[var(--accent-primary)]">
@@ -2173,111 +2174,25 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                             const rotateZ = offset * 4.5;
                             const zIndex = 30 - absOffset * 10;
 
-                            if (slide.kind === 'ad') {
-                              const ad = slide.ad;
-                              return (
-                                <div
-                                  key={slide.id}
-                                  onClick={() => {
-                                    if (isCenter) {
-                                      triggerToast(ad.toastCopy);
-                                    } else {
-                                      setCarouselIndex(idx);
-                                    }
-                                  }}
-                                  style={{
-                                    transform: `translateX(${translateX}px) translateY(${translateY}px) scale(${scale}) rotate(${rotateZ}deg)`,
-                                    zIndex,
-                                    opacity: isCenter ? 1 : absOffset === 1 ? 0.88 : 0.6
-                                  }}
-                                  className={`absolute w-[78%] max-w-[305px] h-[445px] rounded-[36px] overflow-hidden transition-all duration-500 ease-out cursor-pointer liquid-photo-card bg-[var(--surface-top)] ${
-                                    isCenter ? 'brightness-100' : 'brightness-90'
-                                  }`}
-                                >
-                                  <img
-                                    src={ad.image}
-                                    alt={ad.advertiser}
-                                    draggable={false}
-                                    className="w-full h-full object-cover object-center brightness-75 saturate-90"
-                                  />
-
-                                  {/* Slightly Deeper Tinted Smoked Glass Veil for Subtle Ad Differentiation */}
-                                  <div
-                                    className="absolute inset-0 pointer-events-none backdrop-blur-[2px]"
-                                    style={{
-                                      background:
-                                        appTheme === 'violet-crimson'
-                                          ? 'linear-gradient(155deg, rgba(20, 21, 34, 0.42) 0%, rgba(16, 17, 26, 0.56) 100%)'
-                                          : appTheme === 'silver-azure'
-                                          ? 'linear-gradient(155deg, rgba(24, 28, 36, 0.42) 0%, rgba(18, 22, 28, 0.56) 100%)'
-                                          : 'linear-gradient(155deg, rgba(8, 20, 16, 0.42) 0%, rgba(5, 16, 14, 0.56) 100%)'
-                                    }}
-                                  />
-
-                                  <div
-                                    className="absolute inset-0 pointer-events-none"
-                                    style={{
-                                      background:
-                                        'radial-gradient(115% 45% at 22% 0%, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0) 58%), radial-gradient(110% 34% at 50% 102%, rgba(255,255,255,0.20) 0%, rgba(255,255,255,0.04) 42%, transparent 72%)'
-                                    }}
-                                  />
-
-                                  <div
-                                    className="absolute inset-0 pointer-events-none"
-                                    style={{
-                                      background:
-                                        appTheme === 'violet-crimson'
-                                          ? 'linear-gradient(to bottom, rgba(20,21,24,0.42) 0%, rgba(20,21,24,0.08) 30%, rgba(20,21,24,0.52) 55%, rgba(20,21,24,0.95) 80%, rgba(20,21,24,0.99) 100%)'
-                                          : 'linear-gradient(to bottom, rgba(5,22,26,0.42) 0%, rgba(5,22,26,0.08) 30%, rgba(5,22,26,0.52) 55%, rgba(5,22,26,0.95) 80%, rgba(5,22,26,0.99) 100%)'
-                                    }}
-                                  />
-
-                                  <div className="absolute top-3.5 inset-x-3.5 flex items-center justify-between gap-2">
-                                    <span className="px-2.5 py-1 rounded-full wood-glass-pill text-white text-[10px] font-bold uppercase tracking-wider flex items-center gap-1">
-                                      <Sparkles className="w-3 h-3 text-[var(--accent-secondary)]" />
-                                      <span>Sponsored</span>
-                                    </span>
-
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        setDismissedAdIds((prev) => [...prev, ad.id]);
-                                        setCarouselIndex(0);
-                                        triggerToast(`Hid ${ad.advertiser} sponsored card`);
-                                      }}
-                                      aria-label="Hide ad"
-                                      className="w-7 h-7 rounded-full wood-glass-pill hover:bg-[#EF1E5A] flex items-center justify-center text-white/80 hover:text-white cursor-pointer transition-colors"
-                                    >
-                                      <X className="w-3.5 h-3.5" />
-                                    </button>
-                                  </div>
-
-                                  <div className="absolute bottom-4 inset-x-4 space-y-3 text-white">
-                                    <div>
-                                      <div className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full wood-glass-pill-inner text-[10px] font-semibold text-[var(--accent-secondary)] mb-1">
-                                        <span>{ad.advertiser}</span>
-                                        {ad.verified && <span>✓</span>}
-                                      </div>
-                                      <h3 className="font-editorial font-bold text-2xl text-white leading-tight">
-                                        {ad.headline}
-                                      </h3>
-                                      <p className="text-[11px] text-white/80 mt-1 leading-relaxed line-clamp-2">
-                                        {ad.caption}
-                                      </p>
-                                    </div>
-
-                                    <div className="p-2.5 rounded-2xl wood-glass-pill flex items-center justify-between gap-2">
-                                      <span className="text-[10px] font-medium text-white/75 truncate">
-                                        {ad.subheadline}
-                                      </span>
-                                      <span className="px-3.5 py-1.5 rounded-full theme-cta-btn text-[11px] font-bold shrink-0 shadow-sm">
-                                        {ad.ctaLabel}
-                                      </span>
-                                    </div>
-                                  </div>
-                                </div>
-                              );
+                            if (slide.kind === 'sponsor') {
+                              const { sponsor } = slide;
+                              return <button key={slide.id} type="button"
+                                aria-label={`Sponsored profile of ${sponsor.character_name}`}
+                                onClick={() => isCenter ? openSponsor(sponsor) : setCarouselIndex(idx)}
+                                style={{ transform: `translate(${translateX}px, ${translateY}px) scale(${scale}) rotate(${rotateZ}deg)`, zIndex }}
+                                className="liquid-photo-card absolute h-[445px] w-[78%] max-w-[305px] overflow-hidden rounded-[36px] bg-[#0c0d14] text-left transition-transform duration-500">
+                                <img src={sponsor.portrait_url} alt="" className="absolute inset-0 size-full object-cover object-top brightness-75" draggable={false} />
+                                <span className="absolute inset-0 bg-gradient-to-t from-[#0c0d14] via-[#0c0d14]/25 to-black/20" />
+                                <span className="absolute inset-x-4 bottom-4 space-y-2">
+                                  <span className="block text-xs text-[var(--accent-secondary)]">{sponsor.brand_logo} {sponsor.brand_tag}</span>
+                                  <span className="block font-editorial text-3xl">{sponsor.character_name}</span>
+                                  <span className="block text-xs text-white/75">{sponsor.brand_name} · Virtual representative</span>
+                                  <span className="wood-glass-pill block rounded-2xl p-3 text-sm">
+                                    <strong className="block text-xs text-[var(--accent-secondary)]">Sponsored</strong>
+                                    {sponsor.pitch}
+                                  </span>
+                                </span>
+                              </button>;
                             }
 
                             const peer = slide.peer;
@@ -2444,8 +2359,42 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                       className="relative -mx-5 -mt-[124px] flex-1 touch-none select-none overflow-hidden bg-[var(--map-land)] cursor-grab active:cursor-grabbing"
                     >
                       <React.Suspense fallback={null}>
-                        <OpenFreeMap coords={viewCoords || defaultMap} size={mapSize} daylight={daylight} scale={mapCenter ? mapScale : 1 / 64} />
+                        <OpenFreeMap coords={viewCoords || defaultMap} size={mapSize} daylight={daylight} scale={mapCenter ? mapScale : 1 / 64}
+                          in3D={mapIn3D} onReady={setMapReady} onProjection={setProjection} />
                       </React.Suspense>
+                      <div className="hellow-map-controls absolute right-5 top-[200px] z-[65] flex flex-col items-end gap-2"
+                        onPointerDown={event => event.stopPropagation()}
+                        onKeyDown={event => { if (event.key === 'Escape') setSignalsOpen(false); }}>
+                        <div className="map-control-glass grid overflow-hidden rounded-full">
+                          <button type="button" aria-label="Nearby Signals" aria-expanded={signalsOpen} aria-controls="nearby-signals"
+                            onClick={() => setSignalsOpen(open => !open)} className="map-glass-button">
+                            <Gift className="size-5" />
+                          </button>
+                          <button type="button" aria-label="Recenter on my location" disabled={!coords}
+                            onClick={recenterMap} className="map-glass-button">
+                            <Navigation className="size-5" />
+                          </button>
+                        </div>
+                        <button type="button" className="map-control-glass map-glass-button rounded-full text-xs font-bold"
+                          disabled={!mapReady} aria-label={mapIn3D ? 'Switch to 2D map' : 'Switch to 3D map'}
+                          title={!mapReady ? '3D requires the vector map' : undefined}
+                          onClick={() => setWants3D(value => !value)}>{mapIn3D ? '2D' : '3D'}</button>
+                        {signalsOpen && <section id="nearby-signals" aria-label="Nearby Signals" className="map-control-glass absolute right-12 top-0 w-[min(65vw,16rem)] rounded-2xl p-3 text-xs">
+                          <div className="mb-2 flex items-center justify-between gap-2">
+                            <h2 className="font-semibold">Signals · {radarActive ? affiliate.drops.length : 0}</h2>
+                            <button type="button" aria-label="Close Signals" onClick={() => setSignalsOpen(false)}><X className="size-5" /></button>
+                          </div>
+                          {!radarActive || !affiliate.drops.length ? <p>No Signals Nearby</p> : <ul className="max-h-52 space-y-1 overflow-y-auto">
+                            {affiliate.drops.map(signalOnMap).sort((a, b) => a.distanceMeters - b.distanceMeters).map(drop => (
+                              <li key={drop.id}><button type="button" className="w-full rounded-xl bg-black/30 p-2 text-left"
+                                onClick={() => { setSignalsOpen(false); handleOpenSignalInspect(drop); }}>
+                                <strong className="block">{drop.title || drop.signal.rarity + ' Signal'}</strong>
+                                <span>{coords ? `${drop.distanceFt} ft · ` : ''}{rewardReach(drop.position, position, Date.now(), 100) === 'ready' ? 'Ready to collect' : 'Locked'}{drop.test_mode ? ' · Test' : ''}</span>
+                              </button></li>
+                            ))}
+                          </ul>}
+                        </section>}
+                      </div>
                       {!mapCenter && <p role="status" className="pointer-events-none absolute inset-x-5 top-44 z-40 mx-auto w-fit rounded-xl bg-[#181825]/95 px-3 py-2 text-xs">
                         {mapLocationError || 'Finding your location…'}
                       </p>}
@@ -2581,10 +2530,10 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
 
                       </div>
                       {mapCenter && radarActive && !outsideNearby &&
-                        sponsors.slice(0, peers.length ? 1 : 2).map(sponsor => <SponsorMarker key={sponsor.id}
+                        nearbySponsors.map(sponsor => <SponsorMarker key={sponsor.id}
                           sponsor={sponsor} style={rewardMarkerStyle({ position: sponsor })}
                           onOpen={openSponsor} track={trackSponsor} />)}
-                      {mapCenter && radarActive && !outsideNearby && nearbyPinOffsets(discoveryPeers, mapCenter, mapSize, ownMapOffset, Boolean(pannedCenter), mapScale).map(({ peer, x, y, anchor }) => {
+                      {mapCenter && radarActive && !outsideNearby && nearbyPinOffsets(peers, mapCenter, mapSize, ownMapOffset, Boolean(pannedCenter), mapScale, mapIn3D ? projection : null).map(({ peer, x, y, anchor }) => {
                         const connected = activePeerIds.has(peer.id);
                         return (
                           <React.Fragment key={peer.id}>
@@ -2616,7 +2565,6 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                               {outsideNearby ? 'Outside Nearby range' : 'Near the edge of Nearby range'}
                             </span>
                           )}
-                          <button type="button" onClick={() => setPannedCamera(null)} className="wood-glass-pill rounded-full px-3 py-1.5 text-xs font-semibold">Back to my location</button>
                         </div>
                       )}
                       {radarActive && mapCenter && nearbyStatus !== 'Nearby is on' && (
@@ -3187,22 +3135,6 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                   : 'linear-gradient(to top, rgba(19, 53, 41, 0.96) 0%, rgba(32, 82, 62, 0.80) 24%, rgba(45, 106, 79, 0.46) 48%, rgba(16, 44, 34, 0.16) 72%, rgba(6, 13, 10, 0) 100%)'
             }}
           />
-
-          {activeTab === 'radar' && radarDisplayMode === 'map' && mapCenter && radarActive && !outsideNearby && (
-            <div className="absolute inset-x-4 bottom-[86px] hellow-reward-controls z-[117] flex items-center justify-between gap-2 pointer-events-none">
-              <button type="button" disabled={!affiliate.drops.length}
-                onClick={() => handleOpenSignalInspect(affiliate.drops[0])}
-                className="pointer-events-auto rounded-full wood-glass-pill px-3 py-1.5 text-[10px] font-semibold disabled:opacity-60">
-                <Eye className="mr-1 inline size-3.5 text-[var(--accent-secondary)]" />
-                {affiliate.drops.length ? 'Open Signal' : 'No Signals nearby'}
-              </button>
-              <button type="button" onClick={affiliate.refresh}
-                className="pointer-events-auto rounded-full wood-glass-pill px-3 py-1.5 text-[10px] font-semibold">
-                <Sparkles className="mr-1 inline size-3.5 text-[var(--accent-secondary)]" />
-                Scan Area
-              </button>
-            </div>
-          )}
 
           {/* ==================== FLOATING BOTTOM NAVIGATION BAR (ICON-ONLY + CENTER LIQUID GLASS PLUS) ==================== */}
           <nav className="hellow-menu absolute bottom-4 inset-x-5 z-[120] pointer-events-auto">
