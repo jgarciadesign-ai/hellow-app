@@ -31,7 +31,7 @@ export function SponsorMarker({ sponsor, style, onOpen, track }) {
   }, [sponsor.id, track]);
   return <button ref={marker} type="button" aria-label={`Sponsor ${sponsor.character_name}`}
     onClick={event => { event.stopPropagation(); onOpen(sponsor); }} style={style}
-    className="pointer-events-auto absolute z-[21] -translate-x-1/2 -translate-y-full flex flex-col items-center">
+    className="pointer-events-auto absolute z-[45] -translate-x-1/2 -translate-y-full flex flex-col items-center">
     <img src={sponsor.portrait_url} alt="" className="size-10 rounded-full border-2 border-[#a69afa] object-cover shadow-lg" />
     <span className="rounded-full border border-white/20 bg-black/85 px-2 py-0.5 text-[9px] font-semibold">Sponsored</span>
   </button>;
