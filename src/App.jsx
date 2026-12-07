@@ -11,7 +11,7 @@ import { useMapDaylight } from './mapDaylight.js';
 import { generatePointsDrops, REWARD_REACH_FEET, rewardReach } from './mapRewards.js';
 import SocialIcebreakers from './SocialIcebreakers.jsx';
 import MapPhotoPin from './MapPhotoPin.jsx';
-import { project, unproject, screenOffset, updateRewardLocation, nearbyPinOffsets, distanceMeters, mapRadiusPixels, NEARBY_RADIUS_METERS } from './liveMap.js';
+import { project, unproject, screenOffset, updateRewardLocation, nearbyPinOffsets, distanceMeters } from './liveMap.js';
 import ContactCard from './ContactCard.jsx';
 import {
   Radar,
@@ -184,7 +184,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   const mapScale = pannedCamera?.scale || followScale;
   const position = useLivePosition(true, setMapLocationError);
   const { address: location, failed: addressFailed } = useLiveAddress(radarActive, position);
-  const { peers: nearby, status: nearbyStatus } = useNearby(client, radarActive, position);
+  const { peers: nearby, status: nearbyStatus, publishedPosition } = useNearby(client, radarActive, position);
   const peers = React.useMemo(() => nearby.map(member => ({
     id: member.id, username: member.username, name: member.display_name, venueSpot: member.profession,
     connectionsCount: member.connections_count,
@@ -204,22 +204,21 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
     trackSponsor(sponsor.id, 'profile');
   }
 
-  const affiliate = useAffiliateRewards(client, radarActive);
+  const affiliate = useAffiliateRewards(client, radarActive, publishedPosition);
   const [claimingAffiliate, setClaimingAffiliate] = useState(false);
   const defaultMap = { latitude: 42.36, longitude: -71.06 };
   const daylight = useMapDaylight(coords || defaultMap);
   const ownMapPosition = coords ? project(coords.latitude, coords.longitude) : null;
   const mapCenter = ownMapPosition ? pannedCenter || ownMapPosition : null;
-  const viewCoords = mapCenter && unproject(mapCenter);
+  const viewCoords = pannedCenter ? unproject(pannedCenter) : coords || defaultMap;
+  const cameraCenter = mapCenter || pannedCenter || project(defaultMap.latitude, defaultMap.longitude);
+  const cameraScale = mapCenter || pannedCamera ? mapScale : 1 / 64;
   const ownMapOffset = mapCenter && scaledMapOffset(ownMapPosition);
   function scaledMapOffset(target) {
     if (mapIn3D && projection) return projection(unproject(target));
     const { x, y } = screenOffset(mapCenter, target);
     return { x: x * mapScale, y: y * mapScale };
   }
-  const rangeRadius = coords && mapRadiusPixels(NEARBY_RADIUS_METERS, coords.latitude) * mapScale;
-  const viewDistance = pannedCenter && coords ? distanceMeters(coords, viewCoords) : 0;
-  const outsideNearby = viewDistance >= NEARBY_RADIUS_METERS;
 
   function mapGesture() {
     const [first, second] = mapPointers.current.values();
@@ -253,15 +252,15 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   }
 
   function startMapDrag(event) {
-    if (!mapCenter || event.button !== 0 || event.target.closest('button, a') || mapPointers.current.size >= 2) return;
+    if (event.button !== 0 || event.target.closest('button, a') || mapPointers.current.size >= 2) return;
     cancelAnimationFrame(recenterFrame.current);
     event.currentTarget.setPointerCapture(event.pointerId);
     mapPointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    gesture.current = { ...mapGesture(), center: mapCenter, scale: mapScale, active: false };
+    gesture.current = { ...mapGesture(), center: cameraCenter, scale: cameraScale, active: false };
   }
 
   function moveMapDrag(event) {
-    if (!mapPointers.current.has(event.pointerId) || !gesture.current || !ownMapPosition) return;
+    if (!mapPointers.current.has(event.pointerId) || !gesture.current) return;
     mapPointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     const previous = gesture.current;
     const current = mapGesture();
@@ -271,20 +270,20 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
     const area = event.currentTarget.getBoundingClientRect();
     const middle = { x: area.x + area.width / 2, y: area.y + area.height / 2 };
     const scale = previous.span > 0 && current.span > 0
-      ? Math.min(8, Math.max(0.5, previous.scale * current.span / previous.span)) : previous.scale;
+      ? Math.min(8, Math.max(1 / 64, previous.scale * current.span / previous.span)) : previous.scale;
     const next = {
       x: previous.center.x + (previous.x - middle.x) / previous.scale - (current.x - middle.x) / scale,
       y: previous.center.y + (previous.y - middle.y) / previous.scale - (current.y - middle.y) / scale
     };
-    const offset = screenOffset(ownMapPosition, next);
-    const limit = mapRadiusPixels(NEARBY_RADIUS_METERS, coords.latitude) + Math.hypot(mapSize.width, mapSize.height) / scale;
-    const limitRatio = Math.min(1, limit / Math.max(1, Math.hypot(offset.x, offset.y)));
-    setPannedCamera({ scale, center: { x: ownMapPosition.x + offset.x * limitRatio, y: ownMapPosition.y + offset.y * limitRatio } });
+    // Normalize world coordinates without constraining exploration to the member.
+    const { latitude, longitude } = unproject(next);
+    const center = project(latitude, longitude);
+    setPannedCamera({ scale, center });
   }
 
   function stopMapDrag(event) {
     if (!mapPointers.current.delete(event.pointerId)) return;
-    gesture.current = mapPointers.current.size ? { ...mapGesture(), center: mapCenter, scale: mapScale, active: true } : null;
+    gesture.current = mapPointers.current.size ? { ...mapGesture(), center: cameraCenter, scale: cameraScale, active: true } : null;
   }
 
   const [partyRoomId, setPartyRoomId] = useState(null);
@@ -2121,7 +2120,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                       : addressFailed ? 'Address unavailable' : 'Finding your address…'}</span>
                   </div>}
                   {radarDisplayMode === 'map' && (
-                    <div aria-label="Map attribution" className={`pointer-events-auto absolute inset-x-0 top-full mx-auto flex w-max items-center justify-center gap-1.5 rounded px-2 py-1 text-[10px] leading-none ${daylight ? "text-[#b5b8c0]" : "bg-[#15151e]/95 text-[#a5a6ad]"}`}>
+                    <div aria-label="Map attribution" className={`pointer-events-auto absolute inset-x-0 top-full mx-auto flex w-max items-center justify-center gap-1.5 rounded px-2 py-1 text-[10px] leading-none ${daylight ? "text-[#b5b8c0]" : "text-[#898a91]"}`}>
                       <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer" className="underline underline-offset-2">© OpenMapTiles</a>
                       <span aria-hidden="true">·</span>
                       <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="underline underline-offset-2">© OpenStreetMap contributors</a>
@@ -2359,7 +2358,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                       className="relative -mx-5 -mt-[124px] flex-1 touch-none select-none overflow-hidden bg-[var(--map-land)] cursor-grab active:cursor-grabbing"
                     >
                       <React.Suspense fallback={null}>
-                        <OpenFreeMap coords={viewCoords || defaultMap} size={mapSize} daylight={daylight} scale={mapCenter ? mapScale : 1 / 64}
+                        <OpenFreeMap coords={viewCoords} size={mapSize} daylight={daylight} scale={cameraScale}
                           in3D={mapIn3D} onReady={setMapReady} onProjection={setProjection} />
                       </React.Suspense>
                       <div className="hellow-map-controls absolute right-5 top-[200px] z-[65] flex flex-col items-end gap-2"
@@ -2407,7 +2406,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                       )}
                       <div className="pointer-events-none absolute inset-0">
                         {/* Procedural Mystery Reward Drops on Radar Map (Rare & Subtle Purple) */}
-                        {mapCenter && radarActive && !outsideNearby &&
+                        {mapCenter && radarActive &&
                           mapRewardDrops
                             .filter((drop) => !drop.claimed && drop.position)
                             .map((drop) => {
@@ -2452,7 +2451,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                               );
                             })}
 
-                        {mapCenter && radarActive && !outsideNearby &&
+                        {mapCenter && radarActive &&
                           affiliate.drops.map(signalOnMap)
                             .map((drop) => {
                               const { signal } = drop;
@@ -2529,11 +2528,11 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                             })}
 
                       </div>
-                      {mapCenter && radarActive && !outsideNearby &&
+                      {mapCenter && radarActive &&
                         nearbySponsors.map(sponsor => <SponsorMarker key={sponsor.id}
                           sponsor={sponsor} style={rewardMarkerStyle({ position: sponsor })}
                           onOpen={openSponsor} track={trackSponsor} />)}
-                      {mapCenter && radarActive && !outsideNearby && nearbyPinOffsets(peers, mapCenter, mapSize, ownMapOffset, Boolean(pannedCenter), mapScale, mapIn3D ? projection : null).map(({ peer, x, y, anchor }) => {
+                      {mapCenter && radarActive && nearbyPinOffsets(peers, mapCenter, mapSize, ownMapOffset, Boolean(pannedCenter), mapScale, mapIn3D ? projection : null).map(({ peer, x, y, anchor }) => {
                         const connected = activePeerIds.has(peer.id);
                         return (
                           <React.Fragment key={peer.id}>
@@ -2556,17 +2555,6 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                           </React.Fragment>
                         );
                       })}
-                      {mapCenter && radarActive && <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-10"
-                        style={{ background: `radial-gradient(circle ${rangeRadius}px at calc(50% + ${ownMapOffset.x}px) calc(50% + ${ownMapOffset.y}px), transparent 73%, #ef1e5a38 88%, #ef1e5aaa 100%, #ef1e5ae5 119%)` }} />}
-                      {mapCenter && pannedCenter && (
-                        <div className="absolute inset-x-5 top-[158px] z-[60] flex flex-wrap items-center justify-end gap-2">
-                          {radarActive && viewDistance >= NEARBY_RADIUS_METERS * 0.82 && (
-                            <span role="status" className="rounded-full bg-[#471424]/95 px-3 py-1.5 text-xs font-semibold">
-                              {outsideNearby ? 'Outside Nearby range' : 'Near the edge of Nearby range'}
-                            </span>
-                          )}
-                        </div>
-                      )}
                       {radarActive && mapCenter && nearbyStatus !== 'Nearby is on' && (
                         <p role="status" className="absolute inset-x-6 top-44 z-40 mx-auto w-fit max-w-[85%] rounded-xl bg-[#181825]/95 px-3 py-2 text-center text-xs text-white">
                           {nearbyStatus}

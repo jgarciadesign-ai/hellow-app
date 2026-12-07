@@ -684,12 +684,14 @@ html[data-hellow-standalone] {
   box-shadow: inset 0 1px 0 rgb(255 255 255 / .12), 0 2px 8px rgb(0 0 0 / .17);
 }
 
-@supports (backdrop-filter: blur(9px)) {
+@supports (backdrop-filter: blur(4px)) {
   .map-control-glass {
-    background: linear-gradient(145deg, rgb(56 57 83 / .67), rgb(31 32 51 / .78));
-    backdrop-filter: blur(9px) saturate(1.12);
+    background: linear-gradient(145deg, rgb(56 57 83 / .20), rgb(31 32 51 / .32));
+    backdrop-filter: blur(4px) saturate(1.12);
   }
 }
+
+.map-control-glass#nearby-signals { background: rgb(31 32 51 / .76); }
 
 .map-glass-button {
   display: grid;

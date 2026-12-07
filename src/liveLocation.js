@@ -126,6 +126,7 @@ export function useLiveAddress(enabled, position) {
 
 export function useNearby(client, enabled, position) {
   const [peers, setPeers] = useState(emptyPeers);
+  const [publishedPosition, setPublishedPosition] = useState(null);
   const [status, setStatus] = useState('Finding a fresh location…');
   const latest = useRef(position);
   const updateNow = useRef(null);
@@ -153,6 +154,7 @@ export function useNearby(client, enabled, position) {
 
     function takeOffline() {
       setPeers(emptyPeers);
+      setPublishedPosition(null);
       if (present) {
         present = false;
         void send(offline).catch(() => {});
@@ -181,6 +183,7 @@ export function useNearby(client, enabled, position) {
         if (stopped || document.hidden || !present) return;
         if (error) throw error;
         setPeers(data || emptyPeers);
+        setPublishedPosition(previous => previous && distanceMeters(previous, coords) < 30 ? previous : coords);
         setStatus('Nearby is on');
       } catch {
         if (!stopped && !document.hidden) setStatus('Nearby is temporarily unavailable. Retrying…');
@@ -211,5 +214,5 @@ export function useNearby(client, enabled, position) {
     };
   }, [client, enabled]);
 
-  return { peers: enabled ? peers : emptyPeers, status };
+  return { peers: enabled ? peers : emptyPeers, status, publishedPosition: enabled ? publishedPosition : null };
 }
