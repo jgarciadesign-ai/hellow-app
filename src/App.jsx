@@ -163,6 +163,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   const [carouselIndex, setCarouselIndex] = useState(0);
   const [carouselTouchStartX, setCarouselTouchStartX] = useState(null);
   const [mapLocationError, setMapLocationError] = useState('');
+  const [locationRequest, setLocationRequest] = useState(0);
   const [signalsOpen, setSignalsOpen] = useState(false);
   const [wants3D, setWants3D] = useState(false);
   const [mapReady, setMapReady] = useState(false);
@@ -182,7 +183,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   const [pannedCamera, setPannedCamera] = useState(null);
   const pannedCenter = pannedCamera?.center;
   const mapScale = pannedCamera?.scale || followScale;
-  const position = useLivePosition(true, setMapLocationError);
+  const position = useLivePosition(true, setMapLocationError, locationRequest);
   const { address: location, failed: addressFailed } = useLiveAddress(radarActive, position);
   const { peers: nearby, status: nearbyStatus, publishedPosition } = useNearby(client, radarActive, position);
   const peers = React.useMemo(() => nearby.map(member => ({
@@ -2394,9 +2395,6 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                           </ul>}
                         </section>}
                       </div>
-                      {!mapCenter && <p role="status" className="pointer-events-none absolute inset-x-5 top-44 z-40 mx-auto w-fit rounded-xl bg-[#181825]/95 px-3 py-2 text-xs">
-                        {mapLocationError || 'Finding your location…'}
-                      </p>}
                       {mapCenter && (
                         <div aria-label="Your location" role="img" className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-full" style={{
                           left: `calc(50% + ${ownMapOffset.x}px)`, top: `calc(50% + ${ownMapOffset.y}px)`
@@ -2555,10 +2553,12 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                           </React.Fragment>
                         );
                       })}
-                      {radarActive && mapCenter && nearbyStatus !== 'Nearby is on' && (
-                        <p role="status" className="absolute inset-x-6 top-44 z-40 mx-auto w-fit max-w-[85%] rounded-xl bg-[#181825]/95 px-3 py-2 text-center text-xs text-white">
-                          {nearbyStatus}
-                        </p>
+                      {(!mapCenter || (radarActive && nearbyStatus !== 'Nearby is on')) && (
+                        <div className="absolute inset-x-6 top-44 z-40 mx-auto flex w-fit max-w-[85%] items-center gap-2 rounded-xl bg-[#181825]/95 px-3 py-2 text-xs text-white">
+                          <p role="status">{mapLocationError || (radarActive ? nearbyStatus : 'Finding your location…')}</p>
+                          <button type="button" className="shrink-0 rounded px-1 py-1 font-semibold underline"
+                            onClick={() => { setMapLocationError(''); setLocationRequest(version => version + 1); }}>Retry GPS</button>
+                        </div>
                       )}
 
                     </div>
