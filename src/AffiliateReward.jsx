@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 
-export function useAffiliateRewards(client, nearby, publishedPosition) {
+export function useAffiliateRewards(client, nearby, publishedPosition, signalSearch) {
   const [drops, setDrops] = useState([]);
   const [wallet, setWallet] = useState([]);
 
@@ -41,7 +41,7 @@ export function useAffiliateRewards(client, nearby, publishedPosition) {
       controller.abort();
       document.removeEventListener('visibilitychange', refresh);
     };
-  }, [client, nearby, publishedPosition]);
+  }, [client, nearby, publishedPosition, signalSearch]);
 
   async function claim(id) {
     const { data: offer, error } = await client.rpc('hellow_claim_affiliate_drop', { p_drop: id });

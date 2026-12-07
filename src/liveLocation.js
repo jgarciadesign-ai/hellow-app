@@ -6,7 +6,7 @@ const offline = { p_lat: null, p_lon: null, p_accuracy: null };
 const maximumFixAge = 55000;
 const maximumAccuracy = 250;
 
-export function useLivePosition(enabled, onError, requestVersion = 0) {
+export function useLivePosition(enabled, onError) {
   const [position, setPosition] = useState(null);
   const onErrorRef = useRef(onError);
   useEffect(() => { onErrorRef.current = onError; }, [onError]);
@@ -37,11 +37,9 @@ export function useLivePosition(enabled, onError, requestVersion = 0) {
       const current = generation;
       const receive = fix => {
         if (generation !== current || fix.timestamp < (recentFix?.timestamp ?? 0)) return;
-        if (Date.now() - fix.timestamp >= maximumFixAge) return;
         if (recentFix && Date.now() - recentFix.timestamp < 18000
           && fix.coords.accuracy > maximumAccuracy && recentFix.coords.accuracy <= maximumAccuracy) return;
         recentFix = fix;
-        if (warned) onErrorRef.current('');
         warned = false;
         setPosition(fix);
       };
@@ -64,21 +62,14 @@ export function useLivePosition(enabled, onError, requestVersion = 0) {
           { enableHighAccuracy: false, maximumAge: 10000, timeout: 6500 }
         );
       }
-      const options = { enableHighAccuracy: true, maximumAge: 0, timeout: 12000 };
+      const options = { enableHighAccuracy: true, maximumAge: 5000, timeout: 12000 };
       watch = navigator.geolocation.watchPosition(receive, fail, options);
       function refresh() {
         if (Date.now() - (recentFix?.timestamp ?? 0) < 10000) return;
         navigator.geolocation.getCurrentPosition(receive, fail, options);
       }
       refresh();
-      const startedAt = Date.now();
-      heartbeat = setInterval(() => {
-        if (Date.now() - Math.max(startedAt, recentFix?.timestamp ?? 0) >= maximumFixAge) {
-          start();
-        } else {
-          refresh();
-        }
-      }, 12000);
+      heartbeat = setInterval(refresh, 12000);
     }
     start();
     document.addEventListener('visibilitychange', start);
@@ -86,7 +77,7 @@ export function useLivePosition(enabled, onError, requestVersion = 0) {
       stop();
       document.removeEventListener('visibilitychange', start);
     };
-  }, [enabled, requestVersion]);
+  }, [enabled]);
   return position;
 }
 
