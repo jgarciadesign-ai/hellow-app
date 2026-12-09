@@ -42,12 +42,11 @@ export function NearbyProfileFrame({ image, name, tag, subtitle, label, badges, 
     <section role="dialog" aria-label={label} onClick={event => event.stopPropagation()}
       className={`apple-glass-strong max-h-full w-full overflow-y-auto no-scrollbar rounded-3xl ${dark ? 'bg-[#0c0d14]/85' : ''}`}>
       <div className="relative h-60">
-        <div className="absolute inset-x-0 top-0 h-[calc(100%+1.75rem)] overflow-hidden [mask-image:linear-gradient(to_bottom,black_0%,black_67%,transparent_100%)]">
+        <div className="absolute inset-x-0 top-0 h-[calc(100%+1.75rem)] overflow-hidden [mask-image:linear-gradient(to_bottom,black_0%,black_61%,transparent_100%)]">
           {image}
         </div>
-        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-2/5 bg-gradient-to-t from-black/45 to-transparent" />
         {badges && <div className="absolute left-4 right-16 top-4 flex flex-wrap items-start gap-1.5">{badges}</div>}
-        <div className="absolute inset-x-4 bottom-4">
+        <div className="absolute inset-x-4 bottom-4 [text-shadow:0_1px_7px_#000]">
           <p className="text-xs font-semibold text-[var(--accent-secondary)]">{tag}</p>
           <h2 className="font-editorial text-3xl">{name}</h2>
           <p className="text-sm text-white/75">{subtitle}</p>
