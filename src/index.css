@@ -788,3 +788,21 @@ html[data-hellow-standalone] {
   .map-pin-glow::after { transition: none; }
   .map-pin-glow[data-glow='wave']::before { animation: none; }
 }
+
+.icebreaker-full-bleed {
+  padding-top: 11.5rem;
+  background: #15151c;
+}
+.icebreaker-card-canvas {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  margin: 0;
+  mask-image: linear-gradient(to bottom, #000 0%, #000 38%, transparent 88%);
+}
+.icebreaker-card-canvas::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, transparent 32%, #15151c 88%);
+}

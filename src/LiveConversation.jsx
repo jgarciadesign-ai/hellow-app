@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Cast, X } from 'lucide-react';
+import { Cast, Hand, X } from 'lucide-react';
 
 export function useLiveConversations(client, memberId, { onStarted, onEnded, onPoints }) {
   const [rows, setRows] = useState([]);
@@ -123,35 +123,38 @@ export function usePhoneShake(rooms, sendShake) {
   return { arm, desktop, listening: id => peerId === id && mode === 'motion' };
 }
 
-export function ConversationSteps({ room, listening, inviting, onWave, onEnableMotion, onShakeHands, onEnd }) {
+export function ConversationSteps({ room, listening, inviting, onWave, onEnableMotion, onShakeHands, onEnd, mapAction, handshakeFeet }) {
   const [confirming, setConfirming] = useState(false);
   async function confirmHandshake() {
     setConfirming(true);
     try { await onShakeHands(); }
     finally { setConfirming(false); }
   }
-  if (room?.session_id) return <div className="red-glass flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-sm">
-    <span>Connected now</span>
-    <button type="button" className="wood-glass-pill rounded-full px-3 py-1.5 text-xs font-semibold" onClick={onEnd}>End conversation</button>
+
+  const primary = 'theme-cta-btn inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 py-2 text-xs font-semibold';
+  let status;
+  let action;
+  if (room?.session_id) {
+    status = 'Connected now';
+    action = <button type="button" className="wood-glass-pill min-h-9 rounded-full px-3 text-xs" onClick={onEnd}>End conversation</button>;
+  } else if (room?.waved && room?.waved_back) {
+    const distance = handshakeFeet ? 'Come within ' + handshakeFeet + ' feet' : 'Move closer';
+    status = room.tapped ? 'Handshake confirmed. Waiting for the other person…'
+      : onShakeHands ? distance + ', then click Shake hands.'
+      : distance + ', then shake your phone.' + (listening ? ' Listening for your shake.' : '');
+    if (!room.tapped && onShakeHands) action = <button type="button" disabled={confirming} className={primary}
+      onClick={() => void confirmHandshake()}>{confirming ? 'Confirming…' : 'Shake hands'}</button>;
+    else if (!room.tapped && !listening) action = <button type="button" className={primary} onClick={onEnableMotion}>Enable shake detection</button>;
+  } else {
+    if (room?.waved && !room?.waved_back) status = 'Waiting for them to wave back.';
+    action = <button type="button" className={primary} onClick={onWave}><Hand className="size-4" aria-hidden="true" />
+      {room?.waved_back ? 'Wave back' : room?.waved ? 'Wave again' : inviting ? 'Wave to invite' : 'Send a wave'}</button>;
+  }
+
+  return <div className="space-y-2">
+    {status && <p role="status" className="text-sm">{status}</p>}
+    {(action || mapAction) && <div className="flex items-center justify-between gap-2">{action || <span />}{mapAction}</div>}
   </div>;
-  if (room?.waved && room?.waved_back) return (
-    <div className="space-y-2">
-      {room.tapped ? <p role="status" className="text-sm">Handshake confirmed. Waiting for the other person…</p> : <>
-        <p role="status" className="text-sm">{onShakeHands
-          ? 'Come within about 10 feet, then click Shake hands.'
-          : 'Come within about 10 feet, then shake your phone.'}</p>
-        {onShakeHands
-          ? <button type="button" disabled={confirming} className="theme-cta-btn rounded-full px-3 py-2 text-xs font-semibold"
-              onClick={() => void confirmHandshake()}>{confirming ? 'Confirming…' : 'Shake hands'}</button>
-          : listening
-          ? <p className="text-xs text-white/75">Listening for your shake.</p>
-          : <button type="button" className="theme-cta-btn rounded-full px-3 py-2 text-xs font-semibold" onClick={onEnableMotion}>Enable shake detection</button>}
-      </>}
-    </div>
-  );
-  return <button type="button" className="theme-cta-btn rounded-full px-4 py-2 text-sm font-semibold" onClick={onWave}>
-    {room?.waved_back ? 'Wave back' : room?.waved ? 'Wave again' : inviting ? 'Wave to invite' : 'Send a wave'}
-  </button>;
 }
 
 function videoEmbed(value) {

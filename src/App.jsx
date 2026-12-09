@@ -39,6 +39,7 @@ import {
   Monitor,
   Download,
   ArrowUpRight,
+  Hand,
   Play,
   Image as ImageIcon,
   Navigation,
@@ -391,6 +392,14 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
     }
   }
 
+  const [handshakeFeet, setHandshakeFeet] = useState(null);
+  useEffect(() => {
+    let active = true;
+    client.rpc('hellow_handshake_distance_feet').then(({ data }) => {
+      if (active && Number.isFinite(data)) setHandshakeFeet(data);
+    });
+    return () => { active = false; };
+  }, [client]);
   const phoneShake = usePhoneShake(rooms, id => actOnConversation(id, 'shake'));
   const incomingWave = rooms.find(room => room.waved_back && !room.waved && !room.session_id && !dismissedWaves.includes(room.peer_id));
   const wavePeer = incomingWave
@@ -504,6 +513,11 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
     ? selectedDiscoveryPeer.icebreakerPrompt ? [{ title: selectedDiscoveryPeer.icebreakerTitle, prompt: selectedDiscoveryPeer.icebreakerPrompt }] : []
     : selectedPeer?.icebreakers);
   const selectedPeerLevel = selectedNearbyPeer && getSocialLevelInfo(selectedNearbyPeer.connectionsCount);
+  const selectedPeerMapAction = Number.isFinite(selectedPeer?.latitude) && <button type="button" className="wood-glass-pill ml-auto min-h-9 shrink-0 rounded-full px-3 py-2 text-xs" onClick={() => {
+                    zoomDiscovery(1, selectedPeer);
+                    setActiveTab('radar'); setRadarDisplayMode('map'); setSelectedPeer(null);
+                  }}>Show on map</button>;
+
   const selectedPeerIsRemote = selectedPeer?.remote && !selectedPeerIsNearby;
   const [waveStates, setWaveStates] = useState({});
   const [conversationSeconds, setConversationSeconds] = useState({});
@@ -2359,10 +2373,14 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                                       </p>
                                     </div>
 
-                                    <button type="button" aria-label={`View @${peer.username} profile`} onClick={event => {
-                                      event.stopPropagation(); setSelectedPeer(peer);
+                                    <button type="button" aria-label={`Wave to @${peer.username}`} onClick={event => {
+                                      event.stopPropagation();
+                                      setSelectedPeer(peer);
+                                      if (!activePeerIds.has(peer.id) && !rooms.some(row => row.peer_id === peer.id && row.waved)) {
+                                        void wave(peer, rooms.some(row => row.peer_id === peer.id && row.waved_back));
+                                      }
                                     }} className="w-10 h-10 rounded-full theme-cta-btn flex items-center justify-center shrink-0 shadow-md">
-                                      <ArrowUpRight className="w-4 h-4" />
+                                      <Hand className="w-4 h-4" />
                                     </button>
                                   </div>
 
@@ -2807,12 +2825,12 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                         <div
                           key={card.id}
                           className={`${
-                            card.isCustom ? 'red-glass' : 'apple-glass-strong'
-                          } rounded-[24px] p-4 space-y-2 transition-opacity ${
+                            card.media ? 'icebreaker-full-bleed' : card.isCustom ? 'red-glass' : 'apple-glass-strong'
+                          } relative isolate overflow-hidden rounded-[24px] p-4 space-y-2 transition-opacity ${
                             card.active ? 'opacity-100' : 'opacity-55'
                           }`}
                         >
-                          {card.media && <IcebreakerCover media={card.media} title={card.title} />}
+                          {card.media && <IcebreakerCover media={card.media} fullBleed />}
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--accent-secondary)]">
                               {featuredIcebreaker?.card_id === card.id ? 'Featured Icebreaker' : card.source}
@@ -3440,19 +3458,15 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                   </div>)}
                   {!selectedIcebreakers?.length && <p className="text-xs text-white/70">No featured Icebreaker yet.</p>}
                   {selectedPeer.interests?.length > 0 && <p className="text-xs text-white/70">{selectedPeer.interests.join(' · ')}</p>}
-                  {selectedPeerIsRemote ? <p className="wood-glass-pill rounded-xl p-3 text-xs">
+                  {selectedPeerIsRemote ? <><p className="wood-glass-pill rounded-xl p-3 text-xs">
                     {!radarActive ? 'Turn on Nearby to check Wave range.'
                       : nearbyStatus !== 'Nearby is on' ? 'Waiting for your current location to check Wave range.'
                       : 'This member’s proximity hasn’t been verified. Wave and Handshake require both devices to share a recent location.'}
-                  </p> : <ConversationSteps room={activePeerIds.has(selectedPeer.id) ? liveRoom : rooms.find(row => row.peer_id === selectedPeer.id)} listening={phoneShake.listening(selectedPeer.id)} inviting={Boolean(liveRoom)}
+                  </p><div className="flex">{selectedPeerMapAction}</div></> : <ConversationSteps mapAction={selectedPeerMapAction} handshakeFeet={handshakeFeet} room={activePeerIds.has(selectedPeer.id) ? liveRoom : rooms.find(row => row.peer_id === selectedPeer.id)} listening={phoneShake.listening(selectedPeer.id)} inviting={Boolean(liveRoom)}
                     onWave={() => void wave(selectedPeer, rooms.some(row => row.peer_id === selectedPeer.id && row.waved_back))}
                     onEnableMotion={() => { prepareConnectionAudio(); phoneShake.arm(selectedPeer.id); }}
                     onShakeHands={phoneShake.desktop ? () => { prepareConnectionAudio(); return actOnConversation(selectedPeer.id, 'shake'); } : undefined}
                     onEnd={() => void actOnConversation(selectedPeer.id, 'end')} />}
-                  {Number.isFinite(selectedPeer.latitude) && <button type="button" className="wood-glass-pill rounded-full px-3 py-2 text-xs" onClick={() => {
-                    zoomDiscovery(1, selectedPeer);
-                    setActiveTab('radar'); setRadarDisplayMode('map'); setSelectedPeer(null);
-                  }}>Show on map</button>}
             </NearbyProfileFrame>
           )}
 

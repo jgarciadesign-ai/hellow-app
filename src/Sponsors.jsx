@@ -41,10 +41,11 @@ export function NearbyProfileFrame({ image, name, tag, subtitle, label, badges, 
   return <div onClick={onClose} className="absolute inset-0 z-[116] flex items-center justify-center bg-black/75 p-5 pb-24">
     <section role="dialog" aria-label={label} onClick={event => event.stopPropagation()}
       className={`apple-glass-strong max-h-full w-full overflow-y-auto no-scrollbar rounded-3xl ${dark ? 'bg-[#0c0d14]/85' : ''}`}>
-      <div className="relative h-60 overflow-hidden">
-        {image}
-        <div className="absolute inset-0 bg-gradient-to-b from-black/25 via-transparent to-transparent" />
-        <div aria-hidden="true" className="absolute inset-x-0 bottom-0 h-[55%] bg-[linear-gradient(to_top,#14151e_0%,rgba(95,13,40,.65)_27%,transparent_100%)]" />
+      <div className="relative h-60">
+        <div className="absolute inset-x-0 top-0 h-[calc(100%+1.75rem)] overflow-hidden [mask-image:linear-gradient(to_bottom,black_0%,black_67%,transparent_100%)]">
+          {image}
+        </div>
+        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-2/5 bg-gradient-to-t from-black/45 to-transparent" />
         {badges && <div className="absolute left-4 right-16 top-4 flex flex-wrap items-start gap-1.5">{badges}</div>}
         <div className="absolute inset-x-4 bottom-4">
           <p className="text-xs font-semibold text-[var(--accent-secondary)]">{tag}</p>
@@ -56,7 +57,7 @@ export function NearbyProfileFrame({ image, name, tag, subtitle, label, badges, 
             className="pointer-events-auto grid size-11 place-items-center rounded-full border border-white/35 bg-black/55 text-white backdrop-blur-md" onClick={onClose}><X className="size-5" /></button>
         </div>
       </div>
-      <div className="space-y-3 p-4">{children}</div>
+      <div className="relative space-y-3 p-4">{children}</div>
     </section>
   </div>;
 }

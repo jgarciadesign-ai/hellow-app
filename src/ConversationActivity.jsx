@@ -65,11 +65,11 @@ function ActivityCard({ entry, onLike, onComments, onComment, onDelete }) {
         <p className="text-sm"><strong>{name(entry.author)}</strong> spoke with {entry.peer ? <strong className="inline">
           {entry.peer.photo && <img src={entry.peer.photo} alt="" className="mx-1 inline size-5 rounded-full object-cover align-middle" />}
           {name(entry.peer)}</strong> : 'a private connection'} about <span className="break-words">{entry.topic}</span></p>
-        <p className="mt-1 text-xs text-white/65"><time dateTime={entry.date}>{new Date(entry.date).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</time>{entry.demo && ' · Sample Activity'}</p>
+        <p className="mt-1 text-xs text-white/65"><time dateTime={entry.date}>{new Date(entry.date).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</time>{entry.demo ? ' · Sample Activity' : entry.personalOnly ? ' · Personal history' : ''}</p>
       </div>
       <button type="button" aria-label="Activity options" aria-expanded={options} onClick={() => setOptions(!options)}><MoreHorizontal className="size-5" /></button>
     </div>
-    <div className="flex flex-wrap items-center gap-4 border-t border-white/10 pt-2 text-xs">
+    {!entry.personalOnly && <div className="flex flex-wrap items-center gap-4 border-t border-white/10 pt-2 text-xs">
       <button type="button" aria-label={entry.liked ? 'Unlike' : 'Like'} aria-pressed={entry.liked} disabled={busy}
         className="flex items-center gap-1" onClick={() => void interact(() => onLike(entry))}>
         <Heart className={entry.liked ? 'size-4 fill-rose-500 text-rose-500' : 'size-4'} />{entry.likes}
@@ -78,7 +78,7 @@ function ActivityCard({ entry, onLike, onComments, onComment, onDelete }) {
         onClick={() => { setOpen(!open); if (!open) void interact(loadComments); }}><MessageCircle className="size-4" /> Comments</button>
       {entry.demo && <button type="button" className="flex items-center gap-1" onClick={() => demoAction('Connection request')}><UserPlus className="size-4" /> Request Connection</button>}
       {entry.demo && <button type="button" className="flex items-center gap-1" onClick={() => demoAction('Connection share')}><Share2 className="size-4" /> Share Connection</button>}
-    </div>
+    </div>}
     {options && <div className="flex gap-3 text-xs">
       <button type="button" onClick={() => setHidden(true)}>{entry.demo ? 'Hide sample' : 'Hide from this view'}</button>
       {entry.demo && <button type="button" onClick={() => demoAction('Report')}>Report sample</button>}
@@ -129,8 +129,9 @@ export default function ConversationActivity({ client }) {
         let more = true;
         for (let page = 0; page < pageCount && more; page++) {
           const last = rows.at(-1);
-          const { data, error } = await client.rpc('hellow_list_activity', {
-            p_filter: filter, ...(last && { p_before: last.date, p_before_id: last.id }),
+          const personal = filter === 'mine';
+          const { data, error } = await client.rpc(personal ? 'hellow_personal_activity' : 'hellow_list_activity', {
+            ...(!personal && { p_filter: filter }), ...(last && { p_before: last.date, p_before_id: last.id }),
           });
           if (error) throw error;
           if (!active) return;
@@ -166,7 +167,7 @@ export default function ConversationActivity({ client }) {
 
   const current = feed?.filter === filter ? feed : null;
   const real = current?.rows || [];
-  const demoCount = demoEnabled && (current || error) ? Math.max(0, 10 - real.length) : 0;
+  const demoCount = demoEnabled && filter !== 'mine' && current && !error ? Math.max(0, 10 - real.length) : 0;
   const display = [...real, ...samples.slice(0, Math.min(demoCount, demoLimit)).map(sample => ({
     ...sample, liked: Boolean(demoLikes[sample.id]), likes: sample.likes + Number(Boolean(demoLikes[sample.id])),
   }))];
@@ -179,7 +180,7 @@ export default function ConversationActivity({ client }) {
         onClick={() => { setFilter(value); setPageCount(1); setDemoLimit(5); setError(''); }}>{label}</button>)}
     </div>
     {error && <p role="status" className="text-xs">{error}</p>}
-    {!display.length && !error && <p className="text-sm text-white/75">{current ? 'No published conversations in this feed yet.' : 'Loading activity…'}</p>}
+    {!display.length && !error && <p className="text-sm text-white/75">{current ? (filter === 'mine' ? 'No conversations yet.' : 'No published conversations in this feed yet.') : 'Loading activity…'}</p>}
     {display.map(entry => <ActivityCard key={entry.id} entry={entry} onComments={onComments}
       onComment={(id, body) => action(id, 'comment', body)} onDelete={(id, comment) => action(id, 'delete_comment', null, comment)}
       onLike={async row => {
