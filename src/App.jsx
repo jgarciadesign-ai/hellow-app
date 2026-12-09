@@ -2470,21 +2470,21 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                           </div>
                         </aside>
                       )}
-                      {discovery.rows.filter(item => !peers.some(peer => peer.id === item.id)).map(item => {
-                        const raw = screenOffset(cameraCenter, project(item.latitude, item.longitude));
-                        const offset = mapIn3D && projection ? projection(item) : { x: raw.x * cameraScale, y: raw.y * cameraScale };
-                        if (Math.abs(offset.x) > mapSize.width / 2 || Math.abs(offset.y) > mapSize.height / 2) return null;
-                        return <button key={item.id} type="button" aria-label={item.count ? `Zoom to ${item.count} discoverable members` : `View @${item.username}`}
+                      {nearbyPinOffsets(
+                        discovery.rows.filter(item => !peers.some(peer => peer.id === item.id)),
+                        cameraCenter, mapSize, ownMapOffset || undefined, true, cameraScale, mapIn3D ? projection : null
+                      ).map(({ peer: item, x, y }) => (
+                        <button key={item.id} type="button" aria-label={item.count ? `Zoom to ${item.count} discoverable members` : `View @${item.username}`}
                           className="absolute z-[46] grid min-h-10 min-w-10 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border border-[#a69afa] bg-[#29264c] px-2 text-xs font-bold"
-                          style={{ left: `calc(50% + ${offset.x}px)`, top: `calc(50% + ${offset.y}px)` }}
+                          style={{ left: `calc(50% + ${x}px)`, top: `calc(50% + ${y}px)` }}
                           onClick={() => item.count ? zoomDiscovery(8,item) : setSelectedPeer({
                             ...item, remote: true,
                             distanceLabel: coords ? `About ${Math.round(distanceMeters(coords,item)/1609.344)} mi away` : '',
                             icebreakers: item.icebreakerPrompt ? [{ title: item.icebreakerTitle, prompt: item.icebreakerPrompt }] : []
                           })}>
                           {item.count || <ProfileImage src={item.photo} alt="" className="size-8 rounded-full object-cover" />}
-                        </button>;
-                      })}
+                        </button>
+                      ))}
                       {mapCenter && (
                         <div aria-label="Your location" role="img" className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-full" style={{
                           left: `calc(50% + ${ownMapOffset.x}px)`, top: `calc(50% + ${ownMapOffset.y}px)`

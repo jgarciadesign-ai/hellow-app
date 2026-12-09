@@ -6,6 +6,20 @@ const offline = { p_lat: null, p_lon: null, p_accuracy: null };
 const maximumFixAge = 55000;
 const maximumAccuracy = 250;
 
+async function withLocationTimeout(request, parent) {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (parent?.aborted) abort();
+  else parent?.addEventListener('abort', abort, { once: true });
+  const timer = setTimeout(abort, 8000);
+  try {
+    return await request(controller.signal);
+  } finally {
+    clearTimeout(timer);
+    parent?.removeEventListener('abort', abort);
+  }
+}
+
 export function useLivePosition(enabled, onError) {
   const [position, setPosition] = useState(null);
   const onErrorRef = useRef(onError);
@@ -26,9 +40,12 @@ export function useLivePosition(enabled, onError) {
     let recentFix = null;
     let warned = false;
     let fallbackPending = false;
+    let refreshPending = false;
     function stop() {
       generation++;
       navigator.geolocation.clearWatch(watch);
+      refreshPending = false;
+      fallbackPending = false;
       clearInterval(heartbeat);
     }
     function start() {
@@ -37,6 +54,7 @@ export function useLivePosition(enabled, onError) {
       const current = generation;
       const receive = fix => {
         if (generation !== current || fix.timestamp < (recentFix?.timestamp ?? 0)) return;
+        if (Date.now() - fix.timestamp >= maximumFixAge) return;
         if (recentFix && Date.now() - recentFix.timestamp < 18000
           && fix.coords.accuracy > maximumAccuracy && recentFix.coords.accuracy <= maximumAccuracy) return;
         recentFix = fix;
@@ -57,16 +75,21 @@ export function useLivePosition(enabled, onError) {
         if (fallbackPending) return;
         fallbackPending = true;
         navigator.geolocation.getCurrentPosition(
-          fix => { fallbackPending = false; receive(fix); },
-          reason => { fallbackPending = false; warn(reason); },
-          { enableHighAccuracy: false, maximumAge: 10000, timeout: 6500 }
+          fix => { if (generation === current) fallbackPending = false; receive(fix); },
+          reason => { if (generation === current) fallbackPending = false; warn(reason); },
+          { enableHighAccuracy: false, maximumAge: 0, timeout: 6500 }
         );
       }
       const options = { enableHighAccuracy: true, maximumAge: 5000, timeout: 12000 };
       watch = navigator.geolocation.watchPosition(receive, fail, options);
       function refresh() {
-        if (Date.now() - (recentFix?.timestamp ?? 0) < 10000) return;
-        navigator.geolocation.getCurrentPosition(receive, fail, options);
+        if (refreshPending || Date.now() - (recentFix?.timestamp ?? 0) < 10000) return;
+        refreshPending = true;
+        navigator.geolocation.getCurrentPosition(
+          fix => { if (generation === current) refreshPending = false; receive(fix); },
+          error => { if (generation === current) refreshPending = false; fail(error); },
+          { ...options, maximumAge: 0 }
+        );
       }
       refresh();
       heartbeat = setInterval(refresh, 12000);
@@ -102,7 +125,7 @@ export function useLiveAddress(enabled, position) {
         const url = new URL('https://photon.komoot.io/reverse');
         url.search = new URLSearchParams({ lat: coords.latitude.toFixed(5), lon: coords.longitude.toFixed(5), limit: '1', radius: '1' });
         try {
-          const result = await fetch(url, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]), referrerPolicy: 'no-referrer' });
+          const result = await withLocationTimeout(signal => fetch(url, { signal, referrerPolicy: 'no-referrer' }), controller.signal);
           if (!result.ok) throw new Error('Address lookup failed');
           const place = (await result.json()).features?.[0]?.properties;
           if (controller.signal.aborted) return;
@@ -146,8 +169,7 @@ export function useNearby(client, enabled, position) {
     let present = false;
 
     function send(args) {
-      const job = queue.current.catch(() => {}).then(() => client.rpc('hellow_nearby_profiles', args)
-        .abortSignal(AbortSignal.timeout(8000)));
+      const job = queue.current.catch(() => {}).then(() => withLocationTimeout(signal => client.rpc('hellow_nearby_profiles', args).abortSignal(signal)));
       queue.current = job.catch(() => {});
       return job;
     }
