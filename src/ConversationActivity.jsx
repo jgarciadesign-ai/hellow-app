@@ -16,7 +16,7 @@ const samples = [
   ['Elias Morgan', 'Gabriela Ortiz', 'Designing a more accessible museum'],
   ['Leah Kim', 'Theo Wilson', 'Hosting a board game night'],
 ].map(([name, peer, topic], index) => ({
-  id: 'sample-' + index, demo: true, author: { name }, peer: peer && { name }, topic,
+  id: 'sample-' + index, demo: true, author: { name }, peer: peer && { name: peer }, topic,
   date: new Date(Date.now() - (index + 1) ** 2 * 720000).toISOString(),
   likes: index % 4, liked: false,
 }));
