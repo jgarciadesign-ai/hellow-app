@@ -1,10 +1,11 @@
 import { useId } from 'react';
 import { User } from 'lucide-react';
 
-export default function MapPhotoPin({ photo, crop, red, wiggle, self }) {
+export default function MapPhotoPin({ photo, crop, red, self, glow = 'none' }) {
   const glass = useId();
   return (
-    <span aria-hidden="true" className={`relative block h-[60px] w-[44px] origin-bottom drop-shadow-[0_3px_4px_rgba(0,0,0,.45)] ${red ? 'text-[#EF1E5A]' : 'text-[#6965F7]'} ${wiggle ? 'map-pin-wiggle' : ''}`}>
+    <span aria-hidden="true" className={`relative block h-[60px] w-[44px] origin-bottom drop-shadow-[0_3px_4px_rgba(0,0,0,.45)] ${red ? 'text-[#EF1E5A]' : 'text-[#6965F7]'}`}>
+      <span className="map-pin-glow" data-glow={glow} />
       <svg viewBox="0 0 44 60" className="absolute inset-0 size-full">
         {self && <defs>
           <linearGradient id={`${glass}-glass`} x1="0" y1="0" x2="1" y2="1">

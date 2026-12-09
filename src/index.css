@@ -740,3 +740,51 @@ html[data-hellow-standalone] {
 @media (prefers-reduced-motion:reduce) {
   .hellow-switch span, .hellow-switch span::before { transition:none; }
 }
+
+.map-pin-glow {
+  position: absolute;
+  inset: 2px auto auto 2px;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.map-pin-glow::before,
+.map-pin-glow::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  opacity: 0;
+  transition: opacity 280ms ease;
+}
+
+.map-pin-glow::before {
+  background: var(--accent-primary);
+  filter: blur(8px);
+}
+
+.map-pin-glow::after {
+  background: #ef1e5a;
+  filter: blur(10px);
+  transform: scale(1.32);
+}
+
+.map-pin-glow[data-glow='wave']::before {
+  opacity: .42;
+  animation: map-wave-pulse 2.8s ease-in-out infinite;
+}
+
+.map-pin-glow[data-glow='connected']::after { opacity: .68; }
+
+@keyframes map-wave-pulse {
+  0%, 100% { opacity: .44; transform: scale(1.04); }
+  55% { opacity: .18; transform: scale(1.56); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .map-pin-glow::before,
+  .map-pin-glow::after { transition: none; }
+  .map-pin-glow[data-glow='wave']::before { animation: none; }
+}

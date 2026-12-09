@@ -109,3 +109,15 @@ export function visibleStreetTiles(center, { width, height }, scale = 1) {
   }
   return tiles;
 }
+
+// Social rows are scoped by the server to the signed-in member.
+export function mapWaveEffects(rooms, connectedIds) {
+  const waves = new Map(rooms.filter(room => !room.session_id
+    && !connectedIds.has(room.peer_id) && (room.waved || room.waved_back))
+    .map(room => [room.peer_id, room]));
+  return {
+    selfGlow: [...waves.values()].some(room => room.waved) ? 'wave' : 'none',
+    hasLine: id => waves.has(id),
+    peerGlow: id => connectedIds.has(id) ? 'connected' : waves.get(id)?.waved_back ? 'wave' : 'none'
+  };
+}

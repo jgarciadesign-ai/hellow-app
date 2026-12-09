@@ -19,7 +19,7 @@ import { useMapDaylight } from './mapDaylight.js';
 import { generatePointsDrops, REWARD_REACH_FEET, rewardReach } from './mapRewards.js';
 import SocialIcebreakers from './SocialIcebreakers.jsx';
 import MapPhotoPin from './MapPhotoPin.jsx';
-import { project, unproject, screenOffset, updateRewardLocation, nearbyPinOffsets, distanceMeters } from './liveMap.js';
+import { project, unproject, screenOffset, updateRewardLocation, nearbyPinOffsets, distanceMeters, mapWaveEffects } from './liveMap.js';
 import ContactCard from './ContactCard.jsx';
 import {
   Radar,
@@ -360,6 +360,16 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   const liveRoom = activeRooms[0];
   const liveMembers = liveRoom?.members || [];
   const activePeerIds = new Set(liveMembers.map(member => member.id));
+  const waveEffects = mapWaveEffects(rooms, activePeerIds);
+  const localPins = mapCenter && radarActive
+    ? nearbyPinOffsets(peers, mapCenter, mapSize, ownMapOffset, Boolean(pannedCenter), mapScale, mapIn3D ? projection : null)
+    : [];
+  const discoveryPins = nearbyPinOffsets(
+    discovery.rows.filter(item => !peers.some(peer => peer.id === item.id)),
+    cameraCenter, mapSize, ownMapOffset || undefined, true, cameraScale, mapIn3D ? projection : null
+  );
+  const waveLines = ownMapOffset && [...localPins, ...discoveryPins].filter(({ peer }) => waveEffects.hasLine(peer.id));
+
   const partyRoom = activeRooms.find(room => room.session_id === partyRoomId);
   const incomingParty = activeRooms.find(room => room.share_id && !room.sharing);
   const openedParty = useRef(null);
@@ -2503,10 +2513,15 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                           </div>
                         </aside>
                       )}
-                      {nearbyPinOffsets(
-                        discovery.rows.filter(item => !peers.some(peer => peer.id === item.id)),
-                        cameraCenter, mapSize, ownMapOffset || undefined, true, cameraScale, mapIn3D ? projection : null
-                      ).map(({ peer: item, x, y }) => (
+                      {waveLines?.length > 0 && (
+                        <svg aria-hidden="true" className="pointer-events-none absolute inset-0 z-[38] size-full">
+                          {waveLines.map(({ peer, x, y }) => <line key={peer.id}
+                            x1={mapSize.width / 2 + ownMapOffset.x} y1={mapSize.height / 2 + ownMapOffset.y - 22}
+                            x2={mapSize.width / 2 + x} y2={mapSize.height / 2 + y - 22}
+                            stroke="var(--accent-primary)" strokeWidth="2" strokeLinecap="round" strokeDasharray="1 5" opacity=".85" />)}
+                        </svg>
+                      )}
+                      {discoveryPins.map(({ peer: item, x, y }) => (
                         <button key={item.id} type="button" aria-label={item.count ? `Zoom to ${item.count} discoverable members` : `View @${item.username} · approximate area`}
                           className={item.count
                             ? 'absolute z-[46] grid min-h-10 min-w-10 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border border-[#a69afa] bg-[#29264c] px-2 text-xs font-bold'
@@ -2517,14 +2532,14 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                             ...item, remote: true,
                             icebreakers: item.icebreakerPrompt ? [{ title: item.icebreakerTitle, prompt: item.icebreakerPrompt }] : []
                           })}>
-                          {item.count || <MapPhotoPin photo={item.photo} />}
+                          {item.count || <MapPhotoPin photo={item.photo} glow={waveEffects.peerGlow(item.id)} red={activePeerIds.has(item.id)} />}
                         </button>
                       ))}
                       {mapCenter && (
                         <div aria-label="Your location" role="img" className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-full" style={{
                           left: `calc(50% + ${ownMapOffset.x}px)`, top: `calc(50% + ${ownMapOffset.y}px)`
                         }}>
-                          <MapPhotoPin photo={profile.avatar_url} crop={profile.avatar_crop} red self />
+                          <MapPhotoPin photo={profile.avatar_url} crop={profile.avatar_crop} glow={waveEffects.selfGlow} red self />
                         </div>
                       )}
                       <div className="pointer-events-none absolute inset-0">
@@ -2655,27 +2670,16 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                         nearbySponsors.map(sponsor => <SponsorMarker key={sponsor.id}
                           sponsor={sponsor} style={rewardMarkerStyle({ position: sponsor })}
                           onOpen={openSponsor} track={trackSponsor} />)}
-                      {mapCenter && radarActive && nearbyPinOffsets(peers, mapCenter, mapSize, ownMapOffset, Boolean(pannedCenter), mapScale, mapIn3D ? projection : null).map(({ peer, x, y, anchor }) => {
+                      {localPins.map(({ peer, x, y }) => {
                         const connected = activePeerIds.has(peer.id);
                         return (
-                          <React.Fragment key={peer.id}>
-                            {Math.hypot(x - anchor.x, y - anchor.y) > 3 && (
-                              <svg aria-hidden="true" className="pointer-events-none absolute inset-0 z-[39] size-full">
-                                <line x1={mapSize.width / 2 + anchor.x} y1={mapSize.height / 2 + anchor.y}
-                                  x2={mapSize.width / 2 + x} y2={mapSize.height / 2 + y}
-                                  stroke={connected ? '#EF1E5A' : '#746DFF'} strokeWidth="2" strokeDasharray="3 3" />
-                                <circle cx={mapSize.width / 2 + anchor.x} cy={mapSize.height / 2 + anchor.y}
-                                  r="4" fill={connected ? '#EF1E5A' : '#746DFF'} stroke="white" />
-                              </svg>
-                            )}
-                            <button type="button" onClick={() => setSelectedPeer(peer)}
-                              aria-label={`@${peer.username}${connected ? ', connected' : ', nearby'}`}
-                              title={`@${peer.username} · approximate location`}
-                              className="absolute z-50 -translate-x-1/2 -translate-y-full"
-                              style={{ left: `calc(50% + ${x}px)`, top: `calc(50% + ${y}px)` }}>
-                              <MapPhotoPin photo={peer.photo} crop={peer.crop} red={connected} wiggle={connected} />
-                            </button>
-                          </React.Fragment>
+                          <button key={peer.id} type="button" onClick={() => setSelectedPeer(peer)}
+                            aria-label={`@${peer.username}${connected ? ', connected' : ', nearby'}`}
+                            title={`@${peer.username} · approximate location`}
+                            className="absolute z-50 -translate-x-1/2 -translate-y-full"
+                            style={{ left: `calc(50% + ${x}px)`, top: `calc(50% + ${y}px)` }}>
+                            <MapPhotoPin photo={peer.photo} crop={peer.crop} red={connected} glow={waveEffects.peerGlow(peer.id)} />
+                          </button>
                         );
                       })}
                       {radarActive && mapCenter && nearbyStatus !== 'Nearby is on' && (
