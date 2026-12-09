@@ -20,7 +20,7 @@ async function withLocationTimeout(request, parent) {
   }
 }
 
-export function useLivePosition(enabled, onError) {
+export function useLivePosition(enabled, onError, requestVersion = 0) {
   const [position, setPosition] = useState(null);
   const onErrorRef = useRef(onError);
   useEffect(() => { onErrorRef.current = onError; }, [onError]);
@@ -67,7 +67,7 @@ export function useLivePosition(enabled, onError) {
         if (error.code === 1) { recentFix = null; setPosition(null); }
         onErrorRef.current(error.code === 1
           ? 'Allow location for HELLOW in your browser settings, then try again.'
-          : 'Waiting for a GPS fix. Check that your device’s Location Services are on.');
+          : 'Your browser hasn’t provided a fresh location. Check Location Services and this site’s location permission.');
       }
       function requestNetworkFix() {
         if (generation !== current || document.hidden || fallbackPending) return;
@@ -104,7 +104,7 @@ export function useLivePosition(enabled, onError) {
       stop();
       document.removeEventListener('visibilitychange', start);
     };
-  }, [enabled]);
+  }, [enabled, requestVersion]);
   return position;
 }
 

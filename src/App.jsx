@@ -172,6 +172,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   const [carouselIndex, setCarouselIndex] = useState(0);
   const [carouselTouchStartX, setCarouselTouchStartX] = useState(null);
   const [mapLocationError, setMapLocationError] = useState('');
+  const [locationRequest, setLocationRequest] = useState(0);
   const [signalsOpen, setSignalsOpen] = useState(false);
   const [signalSearch, setSignalSearch] = useState(0);
   const [wants3D, setWants3D] = useState(false);
@@ -191,7 +192,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   const [pannedCamera, setPannedCamera] = useState(null);
   const pannedCenter = pannedCamera?.center;
   const mapScale = pannedCamera?.scale ?? DEFAULT_LOCAL_MAP_SCALE;
-  const position = useLivePosition(true, setMapLocationError);
+  const position = useLivePosition(true, setMapLocationError, locationRequest);
   const { address: location, failed: addressFailed } = useLiveAddress(radarActive, position);
   const { peers: nearby, status: nearbyStatus, publishedPosition } = useNearby(client, radarActive, position);
   const peers = React.useMemo(() => nearby.map(member => ({
@@ -2157,7 +2158,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                     <MapPin className="size-3.5 shrink-0 text-[var(--accent-secondary)]" aria-hidden="true" />
                     <span className="truncate">{location?.street || location?.town
                       ? [location.street, location.town].filter(Boolean).join(', ')
-                      : addressFailed ? 'Address unavailable' : 'Finding your address…'}</span>
+                      : !coords ? 'Waiting for device location' : addressFailed ? 'Address unavailable' : 'Finding your address…'}</span>
                   </div>}
                   {radarDisplayMode === 'map' && (
                     <div aria-label="Map attribution" className={`pointer-events-auto absolute inset-x-0 top-full mx-auto flex w-max items-center justify-center gap-1.5 rounded px-2 py-1 text-[10px] leading-none ${daylight ? "text-[#b5b8c0]" : "text-[#898a91]"}`}>
@@ -2452,9 +2453,16 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                           </ul>}
                         </section>}
                       </div>
-                      {!mapCenter && <p role="status" className="pointer-events-none absolute inset-x-5 top-44 z-40 mx-auto w-fit rounded-xl bg-[#181825]/95 px-3 py-2 text-xs">
-                        {mapLocationError || 'Finding your location…'}
-                      </p>}
+                      {!mapCenter && <div className="absolute inset-x-5 top-44 z-[61] mx-auto flex w-fit max-w-[calc(100%-2.5rem)] items-center gap-2 rounded-xl bg-[#181825]/95 p-2 text-xs">
+                        <p role="status">{mapLocationError || 'Finding your location…'}</p>
+                        {mapLocationError && <button type="button" className="wood-glass-pill shrink-0 rounded-full px-3 py-2"
+                          onClick={() => {
+                            cancelAnimationFrame(recenterFrame.current);
+                            setPannedCamera(null);
+                            setMapLocationError('');
+                            setLocationRequest(request => request + 1);
+                          }}>Retry location</button>}
+                      </div>}
                       {(discovery.error || (!mapCenter && discovery.loading)) && (
                         <p role="status" className="pointer-events-none absolute inset-x-5 bottom-28 z-40 mx-auto w-fit rounded-xl bg-[#181825]/95 px-3 py-2 text-xs">
                           {discovery.error ? 'Nationwide discovery is temporarily unavailable.' : 'Finding people on the map…'}
@@ -2476,7 +2484,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                         discovery.rows.filter(item => !peers.some(peer => peer.id === item.id)),
                         cameraCenter, mapSize, ownMapOffset || undefined, true, cameraScale, mapIn3D ? projection : null
                       ).map(({ peer: item, x, y }) => (
-                        <button key={item.id} type="button" aria-label={item.count ? `Zoom to ${item.count} discoverable members` : `View @${item.username}`}
+                        <button key={item.id} type="button" aria-label={item.count ? `Zoom to ${item.count} discoverable members` : `View @${item.username} · approximate area`}
                           className={item.count
                             ? 'absolute z-[46] grid min-h-10 min-w-10 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border border-[#a69afa] bg-[#29264c] px-2 text-xs font-bold'
                             : 'absolute z-[46] -translate-x-1/2 -translate-y-full'}
@@ -2712,7 +2720,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                       <MapPin className="size-3.5 shrink-0 text-[#EF1E5A]" aria-hidden="true" />
                       <span className="text-[11px] font-semibold">{location?.street || location?.town
                         ? [location.street, location.town].filter(Boolean).join(', ')
-                        : addressFailed ? 'Address unavailable' : 'Finding your address…'}</span>
+                        : !coords ? 'Waiting for device location' : addressFailed ? 'Address unavailable' : 'Finding your address…'}</span>
                     </div>
                   )}
 
