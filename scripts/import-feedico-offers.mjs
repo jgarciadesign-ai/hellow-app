@@ -7,6 +7,10 @@ const supabase = new URL(SUPABASE_URL);
 if (supabase.protocol !== 'https:' || !supabase.hostname.endsWith('.supabase.co') || supabase.username || supabase.password) {
   throw new Error('Use the HTTPS Supabase project URL.');
 }
+const allowTest = process.env.HELLOW_ALLOW_FEEDICO_TEST === 'true';
+if (allowTest && supabase.hostname !== 'xenaxdvemlkdjkzallua.supabase.co') {
+  throw new Error('Feedico test imports may only target HELLOW Development.');
+}
 const endpoint = new URL('/rest/v1/hellow_affiliate_offers?on_conflict=provider,external_id', supabase);
 const headers = {
   apikey: SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
@@ -19,16 +23,19 @@ const offers = new Map();
 for (let page = 1; page <= limit; page++) {
   const response = await fetch('https://partner.feedico.io/api/catalog/coupons', {
     method: 'POST', headers: { Authorization: `Bearer ${FEEDICO_PARTNER_TOKEN}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ countries: ['US'], pageSize: 200, page }),
+    body: JSON.stringify({ countries: ['US'], includeWorldwide: false, pageSize: 200, page }),
     redirect: 'error'
   });
   if (!response.ok) throw new Error(`Feedico catalogue request failed (${response.status}).`);
-  const { coupons, meta, testMode } = await response.json();
+  const { coupons, meta, testMode: reportedMode } = await response.json();
+  const testMode = reportedMode === true || allowTest;
   if (!Array.isArray(coupons)) throw new Error('Unexpected Feedico catalogue response.');
-  if (testMode && process.env.HELLOW_ALLOW_FEEDICO_TEST !== 'true') {
+  if (reportedMode !== false && !allowTest) {
     throw new Error('Feedico is in test mode. Enable test imports only for the development project.');
   }
   for (const coupon of coupons) {
+    if (!Array.isArray(coupon.countries) || !coupon.countries.includes('US')) continue;
+    if ([coupon.discount?.currency, coupon.minOrder?.currency].some(currency => currency && currency !== 'USD')) continue;
     if (coupon.id == null || typeof coupon.title !== 'string' || !coupon.title.trim() ||
         typeof coupon.merchantName !== 'string' || !coupon.merchantName.trim()) continue;
     // Feedico declares amount, percent and free_shipping. Free-product and BOGO eligibility
