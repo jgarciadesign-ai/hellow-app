@@ -223,6 +223,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   const cameraScale = mapCenter || pannedCamera ? mapScale : 1 / 64;
   const discovery = useNationwideDiscovery(client, activeTab === 'radar' && radarDisplayMode === 'map', cameraCenter, cameraScale, mapSize);
   const nationwideVisibility = useNationwideVisibility(client);
+  const [dismissedDiscoveryPrompt, setDismissedDiscoveryPrompt] = useState(false);
 
   function zoomDiscovery(multiplier, location = viewCoords) {
     setPannedCamera({
@@ -2438,6 +2439,18 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                           {discovery.error ? 'Nationwide discovery is temporarily unavailable.' : 'Finding people on the map…'}
                         </p>
                       )}
+                      {radarActive && nationwideVisibility.ready && !nationwideVisibility.enabled && !dismissedDiscoveryPrompt && (
+                        <aside aria-label="Nationwide discovery" className="wood-glass-pill absolute left-5 right-[76px] top-[200px] z-[64] space-y-2 rounded-2xl p-3 text-xs">
+                          <p className="font-semibold">Be discoverable nationwide</p>
+                          <p>While Signal is on, signed-in members can see your approximate area and featured Icebreaker.</p>
+                          <div className="flex flex-wrap gap-2">
+                            <button type="button" className="theme-cta-btn rounded-full px-3 py-1.5 font-semibold"
+                              disabled={nationwideVisibility.saving}
+                              onClick={() => void nationwideVisibility.save(true, triggerToast)}>Enable nationwide</button>
+                            <button type="button" className="rounded-full px-2 py-1.5" onClick={() => setDismissedDiscoveryPrompt(true)}>Keep local</button>
+                          </div>
+                        </aside>
+                      )}
                       {discovery.rows.filter(item => !peers.some(peer => peer.id === item.id)).map(item => {
                         const raw = screenOffset(cameraCenter, project(item.latitude, item.longitude));
                         const offset = mapIn3D && projection ? projection(item) : { x: raw.x * cameraScale, y: raw.y * cameraScale };
@@ -3500,7 +3513,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                   <ToggleSwitch label="Nationwide discovery visibility" checked={nationwideVisibility.enabled}
                     disabled={!nationwideVisibility.ready || nationwideVisibility.saving}
                     onChange={value => void nationwideVisibility.save(value, triggerToast)} />
-                  <p className="text-xs text-white/70">When Nearby is on, other members can see your approximate area.</p>
+                  <p className="text-xs text-white/70">Enable this to share your approximate area and featured Icebreaker nationwide while Signal is on.</p>
                   <InterestPicker preferences={preferences} notify={triggerToast} />
                   <RewardInterestPicker preferences={rewardPreferences} notify={triggerToast} />
 
