@@ -1,10 +1,11 @@
+import IcebreakerCover from './IcebreakerCover.jsx';
 import React, { useEffect, useState } from 'react';
 import ToggleSwitch from './ToggleSwitch.jsx';
 import { X } from 'lucide-react';
 
-function ActivitySharing({ client, row, onClose }) {
+function ActivitySharing({ client, row, cards, onClose }) {
   const [draft, setDraft] = useState(undefined);
-  const [topic, setTopic] = useState(row.topic || '');
+  const [included, setIncluded] = useState(() => cards.map(card => card.id));
   const [privateIdentity, setPrivateIdentity] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -23,11 +24,12 @@ function ActivitySharing({ client, row, onClose }) {
     setBusy(true);
     setError('');
     try {
-      const { data, error } = await client.rpc('hellow_activity_draft', {
-        p_encounter: row.id, p_action: action, p_private: privateIdentity,
-        p_topic: action === 'approve' ? draft.topic : topic.trim(),
-        p_expected_private: draft?.authorPrivate ?? null,
-      });
+      const { data, error } = action === 'propose'
+        ? await client.rpc('hellow_propose_icebreaker_activity', { p_encounter: row.id, p_cards: included, p_private: privateIdentity })
+        : await client.rpc('hellow_activity_draft', {
+          p_encounter: row.id, p_action: action, p_private: privateIdentity,
+          p_topic: draft?.topic ?? null, p_expected_private: draft?.authorPrivate ?? null,
+        });
       if (error) throw error;
       setDraft(data);
     } catch (error) {
@@ -55,18 +57,19 @@ function ActivitySharing({ client, row, onClose }) {
         {draft.published ? 'Remove from Activity' : draft.mine ? 'Withdraw proposal' : 'Decline proposal'}
       </button>
     </>}
-    {draft === null && (row.collected ? <form className="space-y-2" onSubmit={event => {
+    {draft === null && (cards.length ? <form className="space-y-2" onSubmit={event => {
       event.preventDefault();
-      if (topic.trim()) void update('propose');
+      if (included.length) void update('propose');
     }}>
-      <label className="block">Topic to publish
-        <input className="wood-glass-pill block w-full rounded-xl px-2 py-1.5" value={topic} maxLength={160}
-          onChange={event => setTopic(event.target.value)} />
-      </label>
+      <p>Choose the titles you want to share.</p>
+      {cards.map(card => <button key={card.id} type="button" aria-pressed={included.includes(card.id)}
+        className={`mr-1 rounded-full border px-3 py-1 text-xs ${included.includes(card.id) ? 'border-rose-500' : 'border-white/20'}`}
+        onClick={() => setIncluded(ids => ids.includes(card.id) ? ids.filter(id => id !== card.id) : [...ids, card.id])}>{card.title}</button>)}
       <ToggleSwitch label="Keep the other person’s identity private" checked={privateIdentity} onChange={setPrivateIdentity} disabled={busy} />
-      <p className="text-xs text-white/75">Your name and the approved topic will appear in Activity. Leave identifying details out of the topic if the connection should stay private.</p>
-      <button className="theme-cta-btn rounded-full px-3 py-2 text-xs" disabled={busy || !topic.trim()}>Send topic for approval</button>
-    </form> : <p className="text-xs">Collect this conversation to propose a topic.</p>)}
+      <p className="text-xs text-white/75">Leave out any titles that would identify a private participant.</p>
+      <button className="theme-cta-btn rounded-full px-3 py-2 text-xs" disabled={busy || !included.length}>Send for approval</button>
+    </form> : <p className="text-xs">Save the Icebreakers you discussed to share them in Activity.</p>)}
+
   </div>;
 }
 
@@ -75,7 +78,9 @@ export default function MyConversations({ client, onClose, onProfile }) {
   const [query, setQuery] = useState('');
   const [sharing, setSharing] = useState(null);
   const [selected, setSelected] = useState(null);
-  const [topic, setTopic] = useState('');
+  const [choices, setChoices] = useState(null);
+  const [chosen, setChosen] = useState([]);
+  const [snapshots, setSnapshots] = useState({});
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
   const [hasMore, setHasMore] = useState(false);
@@ -99,15 +104,31 @@ export default function MyConversations({ client, onClose, onProfile }) {
     } finally { setPending(false); }
   }
 
+  useEffect(() => {
+    let active = true;
+    const id = selected || sharing;
+    if (!id) return;
+    client.rpc('hellow_encounter_icebreakers', { p_encounter: id }).then(({ data, error }) => {
+      if (!active) return;
+      if (error || !data) { setError('Could not load conversation Icebreakers.'); return; }
+      setChoices(data.cards);
+      setChosen(data.saved.filter(saved => data.cards.some(card => card.id === saved.id)).map(card => card.id));
+      setSnapshots(previous => ({ ...previous, [id]: data.saved }));
+    });
+    return () => { active = false; };
+  }, [client, selected, sharing]);
+
   async function collect(event) {
     event.preventDefault();
     setPending(true);
     setError('');
     try {
-      const { error } = await client.rpc('hellow_collect_conversation', { p_encounter: selected, p_topic: topic.trim() });
+      const { data, error } = await client.rpc('hellow_collect_icebreakers', { p_encounter: selected, p_cards: chosen });
       if (error) setError(error.message);
       else {
-        setRows(previous => previous.map(row => row.id === selected ? { ...row, collected: true, topic: topic.trim() } : row));
+        setSnapshots(previous => ({ ...previous, [selected]: data }));
+        setRows(previous => previous.map(row => row.id === selected ? { ...row, collected: true } : row));
+        setSharing(selected);
         setSelected(null);
       }
     } finally { setPending(false); }
@@ -132,18 +153,28 @@ export default function MyConversations({ client, onClose, onProfile }) {
         </button>
         <p className="text-xs text-white/70">{new Date(row.met_at).toLocaleDateString()} · Verified in person</p>
         {row.topic && <p className="text-sm">{row.topic}</p>}
+        {snapshots[row.id]?.length > 0 && <p className="text-xs">{new Intl.ListFormat('en').format(snapshots[row.id].map(card => card.title))}</p>}
         {selected === row.id ? <form onSubmit={collect} className="space-y-2">
-          <label className="block text-sm">What did you talk about?
-            <input autoFocus className="wood-glass-pill mt-1 w-full rounded-lg px-2 py-1.5" value={topic}
-              onChange={event => setTopic(event.target.value)} maxLength={160} placeholder="Optional private topic" />
-          </label>
-          <button disabled={pending} className="theme-cta-btn rounded-full px-3 py-1.5 text-xs">Save conversation</button>
+          {!choices && <p className="text-xs">Loading Icebreakers…</p>}
+          {choices && [true, false].map(mine => <div key={String(mine)} className="space-y-1">
+            <h3 className="text-sm font-semibold">{mine ? 'My Icebreakers' : 'Their Icebreakers'}</h3>
+            {!choices.some(card => card.mine === mine) && <p className="text-xs text-white/70">No Icebreakers available.</p>}
+            {choices.filter(card => card.mine === mine).map(card => <button key={card.id} type="button"
+              className={`wood-glass-pill block w-full rounded-xl border p-2 text-left text-xs ${chosen.includes(card.id) ? 'border-rose-500' : 'border-white/15'}`}
+              aria-pressed={chosen.includes(card.id)} disabled={!chosen.includes(card.id) && chosen.length >= 5}
+              onClick={() => setChosen(ids => ids.includes(card.id) ? ids.filter(id => id !== card.id) : [...ids, card.id])}>
+              {card.media ? <IcebreakerCover media={card.media} title={card.title} /> : card.title}
+            </button>)}
+          </div>)}
+          <button disabled={pending || !chosen.length} className="theme-cta-btn rounded-full px-3 py-1.5 text-xs">Save conversation</button>
+          <button type="button" className="ml-2 text-xs underline" onClick={() => setSelected(null)}>Cancel</button>
         </form> : <button type="button" className="wood-glass-pill rounded-full px-3 py-1.5 text-xs"
-          onClick={() => { setSelected(row.id); setTopic(row.topic || ''); }}>
-          {row.collected ? 'Edit private topic' : 'Collect conversation'}
+          onClick={() => { setChoices(null); setChosen([]); setSharing(null); setSelected(row.id); }}>
+          {row.collected ? 'Edit discussed Icebreakers' : 'Collect conversation'}
         </button>}
-        {sharing === row.id ? <ActivitySharing key={row.id} client={client} row={row} onClose={() => setSharing(null)} />
-          : <button type="button" className="ml-2 text-xs underline" onClick={() => setSharing(row.id)}>Activity sharing</button>}
+        {sharing === row.id ? <ActivitySharing key={row.id + (snapshots[row.id] ? '-loaded' : '')} client={client} row={row}
+          cards={snapshots[row.id] || []} onClose={() => setSharing(null)} />
+          : <button type="button" className="ml-2 text-xs underline" onClick={() => { setSelected(null); setSharing(row.id); }}>Activity sharing</button>}
       </article>)}
       {hasMore && <button type="button" disabled={pending} className="wood-glass-pill rounded-full px-3 py-1.5 text-xs" onClick={() => void loadMore()}>Load earlier conversations</button>}
     </section>

@@ -62,12 +62,13 @@ function ActivityCard({ entry, onLike, onComments, onComment, onDelete }) {
         ? <img src={entry.author.photo} alt="" className="size-10 shrink-0 rounded-full object-cover" />
         : <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-full bg-violet-500/30 font-semibold">{entry.author.name.split(' ').slice(0, 2).map(part => part[0]).join('')}</span>}
       <div className="min-w-0 flex-1">
-        <p className="text-sm"><strong>{name(entry.author)}</strong> spoke with {entry.peer ? <strong>{name(entry.peer)}</strong> : 'a private connection'}.</p>
+        <p className="text-sm"><strong>{name(entry.author)}</strong> spoke with {entry.peer ? <strong className="inline">
+          {entry.peer.photo && <img src={entry.peer.photo} alt="" className="mx-1 inline size-5 rounded-full object-cover align-middle" />}
+          {name(entry.peer)}</strong> : 'a private connection'} about <span className="break-words">{entry.topic}</span></p>
         <p className="mt-1 text-xs text-white/65"><time dateTime={entry.date}>{new Date(entry.date).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</time>{entry.demo && ' · Sample Activity'}</p>
       </div>
-      {entry.demo && <button type="button" aria-label="Activity options" aria-expanded={options} onClick={() => setOptions(!options)}><MoreHorizontal className="size-5" /></button>}
+      <button type="button" aria-label="Activity options" aria-expanded={options} onClick={() => setOptions(!options)}><MoreHorizontal className="size-5" /></button>
     </div>
-    <p className="text-sm font-medium break-words">{entry.topic}</p>
     <div className="flex flex-wrap items-center gap-4 border-t border-white/10 pt-2 text-xs">
       <button type="button" aria-label={entry.liked ? 'Unlike' : 'Like'} aria-pressed={entry.liked} disabled={busy}
         className="flex items-center gap-1" onClick={() => void interact(() => onLike(entry))}>
@@ -79,8 +80,8 @@ function ActivityCard({ entry, onLike, onComments, onComment, onDelete }) {
       {entry.demo && <button type="button" className="flex items-center gap-1" onClick={() => demoAction('Connection share')}><Share2 className="size-4" /> Share Connection</button>}
     </div>
     {options && <div className="flex gap-3 text-xs">
-      <button type="button" onClick={() => setHidden(true)}>Hide sample</button>
-      <button type="button" onClick={() => demoAction('Report')}>Report sample</button>
+      <button type="button" onClick={() => setHidden(true)}>{entry.demo ? 'Hide sample' : 'Hide from this view'}</button>
+      {entry.demo && <button type="button" onClick={() => demoAction('Report')}>Report sample</button>}
     </div>}
     {demoProfile && <div className="wood-glass-pill rounded-xl p-3 text-sm">
       <p className="font-semibold">{demoProfile.name}</p>

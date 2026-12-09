@@ -1,3 +1,5 @@
+import ProfileConnections from './ProfileConnections.jsx';
+import IcebreakerCover from './IcebreakerCover.jsx';
 import ConversationActivity from './ConversationActivity.jsx';
 import { Activity, Minus } from 'lucide-react';
 import MyConversations from './MyConversations.jsx';
@@ -11,7 +13,7 @@ import LevelBadge from './LevelBadge.jsx';
 import React, { useState, useRef, useEffect } from 'react';
 import { getRewardOdds, getSocialLevelInfo } from './progression.js';
 import ProfileSetup from './ProfileSetup.jsx';
-import { useLivePosition, useLiveAddress, useNearby } from './liveLocation.js';
+import { useLivePosition, useLiveAddress, useMapMarkerPosition, useNearby } from './liveLocation.js';
 import { ConversationSteps, PartyShare, useLiveConversations, usePhoneShake } from './LiveConversation.jsx';
 import { useMapDaylight } from './mapDaylight.js';
 import { generatePointsDrops, REWARD_REACH_FEET, rewardReach } from './mapRewards.js';
@@ -163,6 +165,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   }, []);
 
   const [activeTab, setActiveTab] = useState('radar');
+  const [connectionsRevision, setConnectionsRevision] = useState(0);
   const [showMyConversations, setShowMyConversations] = useState(false);
   const [personaHeaderVisible, setPersonaHeaderVisible] = useState(true);
 
@@ -195,13 +198,15 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   const position = useLivePosition(true, setMapLocationError, locationRequest);
   const { address: location, failed: addressFailed } = useLiveAddress(radarActive, position);
   const { peers: nearby, status: nearbyStatus, publishedPosition } = useNearby(client, radarActive, position);
+  const markerCoords = useMapMarkerPosition(position);
   const peers = React.useMemo(() => nearby.map(member => ({
     id: member.id, username: member.username, name: member.display_name, venueSpot: member.profession,
     connectionsCount: member.connections_count,
-    distanceLabel: member.approximate_feet ? `About ${member.approximate_feet} ft away` : 'Within about 5 ft',
+    distanceLabel: !position || position.coords.accuracy * 3.28084 >= (member.approximate_feet || 5)
+      ? 'Nearby · distance uncertain' : `About ${member.approximate_feet} ft away`,
     icebreakers: member.icebreaker_prompt ? [{ title: member.icebreaker_title, prompt: member.icebreaker_prompt }] : [],
     photo: member.avatar_url, crop: member.avatar_crop, latitude: member.map_lat, longitude: member.map_lon
-  })), [nearby]);
+  })), [nearby, position]);
   const coords = position?.coords;
   const sponsors = useSponsors(client, radarActive);
   const [selectedSponsor, setSelectedSponsor] = useState(null);
@@ -234,7 +239,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
       center: project(location.latitude, location.longitude)
     });
   }
-  const ownMapOffset = mapCenter && scaledMapOffset(ownMapPosition);
+  const ownMapOffset = mapCenter && scaledMapOffset(markerCoords ? project(markerCoords.latitude, markerCoords.longitude) : ownMapPosition);
   function scaledMapOffset(target) {
     if (mapIn3D && projection) return projection(unproject(target));
     const { x, y } = screenOffset(mapCenter, target);
@@ -332,6 +337,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   const lastServerPoints = useRef(profile.points);
   const { rows: rooms, action: conversationAction } = useLiveConversations(client, profile.id, {
     onStarted: room => {
+      setConnectionsRevision(revision => revision + 1);
       setSelectedPeer(null);
       setOutgoingWave(null);
       setShowQuickConnectSheet(false);
@@ -424,9 +430,14 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   const [featuredIcebreaker, setFeaturedIcebreaker] = useState(null);
   useEffect(() => {
     let active = true;
-    client.from('hellow_featured_icebreakers').select('title,prompt,card_id').eq('user_id', profile.id).maybeSingle()
-      .then(({ data }) => { if (active && data) setFeaturedIcebreaker(data); });
-    return () => { active = false; };
+    async function refresh() {
+      if (document.hidden) return;
+      const { data, error } = await client.from('hellow_featured_icebreakers').select('title,prompt,card_id').eq('user_id', profile.id).maybeSingle();
+      if (active && !error) setFeaturedIcebreaker(data);
+    }
+    void refresh();
+    const timer = setInterval(refresh, 8000);
+    return () => { active = false; clearInterval(timer); };
   }, [client, profile.id]);
 
   async function setNearbyIcebreaker(card) {
@@ -993,7 +1004,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   const [pendingDeleteCard, setPendingDeleteCard] = useState(null);
   function icebreakerFromRow(row) {
     return { id: row.id, title: row.title, prompt: row.prompt, source: row.source,
-      active: row.is_active, isCustom: row.is_custom, media: row.media_payload };
+      active: row.is_active, isCustom: row.is_custom, media: row.media_payload, conversationVisible: row.conversation_visible };
   }
   useEffect(() => {
     let active = true;
@@ -1240,7 +1251,11 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
       setMyCards(current => [card, ...current.filter(item => item.id !== data.id)]);
       setShowAddIcebreakerModal(false);
       if (feature) await setNearbyIcebreaker(card);
-      else triggerToast('Icebreaker saved to your account.');
+      else {
+        const { data: featured } = await client.from('hellow_featured_icebreakers').select('title,prompt,card_id').eq('user_id', profile.id).maybeSingle();
+        setFeaturedIcebreaker(featured);
+        triggerToast('Icebreaker saved to your account.');
+      }
     } finally { setIsGenerating(false); }
   }
 
@@ -2793,12 +2808,13 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                             card.active ? 'opacity-100' : 'opacity-55'
                           }`}
                         >
+                          {card.media && <IcebreakerCover media={card.media} title={card.title} />}
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--accent-secondary)]">
-                              {card.source}
+                              {featuredIcebreaker?.card_id === card.id ? 'Featured Icebreaker' : card.source}
                             </span>
                             <div className="flex items-center gap-1.5">
-                              {card.isCustom && card.active && <button type="button" className="wood-glass-pill-inner rounded-full px-2 py-1 text-[10px]" onClick={() => void setNearbyIcebreaker(card)}>Feature nearby</button>}
+                              {card.isCustom && card.active && featuredIcebreaker?.card_id !== card.id && <button type="button" className="wood-glass-pill-inner rounded-full px-2 py-1 text-[10px]" onClick={() => void setNearbyIcebreaker(card)}>Feature nearby</button>}
                               <button
                                 type="button"
                                 onClick={() => {
@@ -2834,14 +2850,23 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                             </h4>
                           )}
 
-                          <p className="text-xs text-white/95 leading-relaxed">
-                            {card.prompt}
-                          </p>
+                          <p className="text-xs text-white/95 leading-relaxed">{card.prompt}</p>
+                          {card.active && featuredIcebreaker?.card_id !== card.id && <ToggleSwitch
+                            label="Share in conversation picker" checked={Boolean(card.conversationVisible)}
+                            onChange={async value => {
+                              const { error } = await client.from('icebreaker_cards').update({ conversation_visible: value }).eq('id', card.id).eq('user_id', profile.id);
+                              if (error) triggerToast('Could not update Icebreaker sharing.');
+                              else setMyCards(current => current.map(item => item.id === card.id ? { ...item, conversationVisible: value } : item));
+                            }} />}
                         </div>
                       ))}
                     </div>
                     <button type="button" className="wood-glass-pill w-full rounded-2xl px-4 py-3 text-left text-sm font-semibold"
                       onClick={() => setShowMyConversations(true)}>My Conversations</button>
+                    <ProfileConnections client={client} revision={connectionsRevision} onProfile={row => setSelectedPeer({
+                      ...row, id: row.peer_id, venueSpot: row.profession, remote: true,
+                      icebreakers: row.icebreaker_prompt ? [{ title: row.icebreaker_title, prompt: row.icebreaker_prompt }] : []
+                    })} />
                     <section aria-label="Live conversations" className="apple-glass space-y-3 rounded-[26px] p-4">
                       <div className="flex items-center justify-between gap-2">
                         <h3 className="text-xs font-semibold uppercase tracking-wider text-white/75">{liveRoom ? `Live conversation · ${liveMembers.length + 1} people` : 'Live conversations'}</h3>

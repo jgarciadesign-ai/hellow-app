@@ -108,6 +108,22 @@ export function useLivePosition(enabled, onError, requestVersion = 0) {
   return position;
 }
 
+// Stabilize only the visual marker. Presence and proximity still use the raw device fix.
+export function useMapMarkerPosition(position) {
+  const [marker, setMarker] = useState(null);
+  useEffect(() => {
+    const next = position?.coords;
+    setMarker(previous => {
+      if (!next || !previous) return next ?? null;
+      const movement = distanceMeters(previous, next);
+      const jitter = Math.min(7, Math.max(2, Math.min(previous.accuracy, next.accuracy) * 0.25));
+      if (movement < jitter && next.accuracy >= previous.accuracy * 0.7) return previous;
+      return next;
+    });
+  }, [position]);
+  return marker;
+}
+
 export function useLiveAddress(enabled, position) {
   const [address, setAddress] = useState(null);
   const [failed, setFailed] = useState(false);
