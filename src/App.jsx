@@ -1,3 +1,6 @@
+import MyConversations from './MyConversations.jsx';
+import { MIN_DISCOVERY_SCALE, useNationwideDiscovery, useNationwideVisibility } from './nationwideDiscovery.js';
+import ToggleSwitch from './ToggleSwitch.jsx';
 import BrandRewards, { RewardInterestPicker, useRewardInterests } from './BrandRewards.jsx';
 import { NearbyProfileFrame, SponsorMarker, SponsorProfile, useSponsors } from './Sponsors.jsx';
 import InternalEvents, { InterestPicker, useInterests } from './InternalEvents.jsx';
@@ -156,6 +159,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   }, []);
 
   const [activeTab, setActiveTab] = useState('radar');
+  const [showMyConversations, setShowMyConversations] = useState(false);
   const [personaHeaderVisible, setPersonaHeaderVisible] = useState(true);
 
   const nearbyPreference = `hellow-nearby:${profile.id}`;
@@ -215,6 +219,15 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   const viewCoords = pannedCenter ? unproject(pannedCenter) : coords || defaultMap;
   const cameraCenter = mapCenter || pannedCenter || project(defaultMap.latitude, defaultMap.longitude);
   const cameraScale = mapCenter || pannedCamera ? mapScale : 1 / 64;
+  const discovery = useNationwideDiscovery(client, activeTab === 'radar' && radarDisplayMode === 'map', cameraCenter, cameraScale, mapSize);
+  const nationwideVisibility = useNationwideVisibility(client);
+
+  function zoomDiscovery(multiplier, location = viewCoords) {
+    setPannedCamera({
+      scale: Math.min(8, Math.max(MIN_DISCOVERY_SCALE, cameraScale * multiplier)),
+      center: project(location.latitude, location.longitude)
+    });
+  }
   const ownMapOffset = mapCenter && scaledMapOffset(ownMapPosition);
   function scaledMapOffset(target) {
     if (mapIn3D && projection) return projection(unproject(target));
@@ -272,7 +285,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
     const area = event.currentTarget.getBoundingClientRect();
     const middle = { x: area.x + area.width / 2, y: area.y + area.height / 2 };
     const scale = previous.span > 0 && current.span > 0
-      ? Math.min(8, Math.max(1 / 64, previous.scale * current.span / previous.span)) : previous.scale;
+      ? Math.min(8, Math.max(MIN_DISCOVERY_SCALE, previous.scale * current.span / previous.span)) : previous.scale;
     const next = {
       x: previous.center.x + (previous.x - middle.x) / previous.scale - (current.x - middle.x) / scale,
       y: previous.center.y + (previous.y - middle.y) / previous.scale - (current.y - middle.y) / scale
@@ -304,7 +317,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
       triggerCelebration(connectionConfirmationSound, room.display_name, true);
       void onRefreshConnections().catch(() => {});
     },
-    onEnded: () => triggerToast('Conversation ended.'),
+    onEnded: () => triggerToast('Conversation ended. You can collect it in My Conversations.'),
     onPoints: balance => {
       const change = balance - lastServerPoints.current;
       if (change > 0) {
@@ -2356,6 +2369,12 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                     <div
                       ref={mapSurface}
                       aria-label="Live map"
+                      onKeyDown={event => {
+                        if (event.target !== event.currentTarget || !['+','=','-'].includes(event.key)) return;
+                        event.preventDefault();
+                        zoomDiscovery(event.key === '-' ? 0.5 : 2);
+                      }}
+                      tabIndex={0}
                       onPointerDown={startMapDrag} onPointerMove={moveMapDrag}
                       onPointerUp={stopMapDrag} onPointerCancel={stopMapDrag} onLostPointerCapture={stopMapDrag}
                       className="relative -mx-5 -mt-[124px] flex-1 touch-none select-none overflow-hidden bg-[var(--map-land)] cursor-grab active:cursor-grabbing"
@@ -2403,6 +2422,32 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                       {!mapCenter && <p role="status" className="pointer-events-none absolute inset-x-5 top-44 z-40 mx-auto w-fit rounded-xl bg-[#181825]/95 px-3 py-2 text-xs">
                         {mapLocationError || 'Finding your location…'}
                       </p>}
+                      <div className="absolute bottom-24 right-5 z-[65] flex gap-1" aria-label="Map zoom">
+                        <button type="button" aria-label="Zoom out" className="map-control-glass map-glass-button rounded-full"
+                          disabled={cameraScale <= MIN_DISCOVERY_SCALE} onClick={() => zoomDiscovery(0.5)}>−</button>
+                        <button type="button" aria-label="Zoom in" className="map-control-glass map-glass-button rounded-full"
+                          disabled={cameraScale >= 8} onClick={() => zoomDiscovery(2)}>+</button>
+                      </div>
+                      {(discovery.error || (!mapCenter && discovery.loading)) && (
+                        <p role="status" className="pointer-events-none absolute inset-x-5 bottom-28 z-40 mx-auto w-fit rounded-xl bg-[#181825]/95 px-3 py-2 text-xs">
+                          {discovery.error ? 'Nationwide discovery is temporarily unavailable.' : 'Finding people on the map…'}
+                        </p>
+                      )}
+                      {discovery.rows.filter(item => !peers.some(peer => peer.id === item.id)).map(item => {
+                        const raw = screenOffset(cameraCenter, project(item.latitude, item.longitude));
+                        const offset = mapIn3D && projection ? projection(item) : { x: raw.x * cameraScale, y: raw.y * cameraScale };
+                        if (Math.abs(offset.x) > mapSize.width / 2 || Math.abs(offset.y) > mapSize.height / 2) return null;
+                        return <button key={item.id} type="button" aria-label={item.count ? `Zoom to ${item.count} discoverable members` : `View @${item.username}`}
+                          className="absolute z-[46] grid min-h-10 min-w-10 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border border-[#a69afa] bg-[#29264c] px-2 text-xs font-bold"
+                          style={{ left: `calc(50% + ${offset.x}px)`, top: `calc(50% + ${offset.y}px)` }}
+                          onClick={() => item.count ? zoomDiscovery(8,item) : setSelectedPeer({
+                            ...item, remote: true,
+                            distanceLabel: coords ? `About ${Math.round(distanceMeters(coords,item)/1609.344)} mi away` : '',
+                            icebreakers: item.icebreakerPrompt ? [{ title: item.icebreakerTitle, prompt: item.icebreakerPrompt }] : []
+                          })}>
+                          {item.count || <ProfileImage src={item.photo} alt="" className="size-8 rounded-full object-cover" />}
+                        </button>;
+                      })}
                       {mapCenter && (
                         <div aria-label="Your location" role="img" className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-full" style={{
                           left: `calc(50% + ${ownMapOffset.x}px)`, top: `calc(50% + ${ownMapOffset.y}px)`
@@ -2738,6 +2783,8 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                         </div>
                       ))}
                     </div>
+                    <button type="button" className="wood-glass-pill w-full rounded-2xl px-4 py-3 text-left text-sm font-semibold"
+                      onClick={() => setShowMyConversations(true)}>My Conversations</button>
                     <section aria-label="Live conversations" className="apple-glass space-y-3 rounded-[26px] p-4">
                       <div className="flex items-center justify-between gap-2">
                         <h3 className="text-xs font-semibold uppercase tracking-wider text-white/75">{liveRoom ? `Live conversation · ${liveMembers.length + 1} people` : 'Live conversations'}</h3>
@@ -2821,24 +2868,14 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                           </p>
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (notificationsEnabled) {
-                              setNotificationsEnabled(false);
-                              triggerToast('Daily push reminders paused.');
-                            } else {
-                              handleEnablePushNotifications();
-                            }
-                          }}
-                          className={`px-2.5 py-1 rounded-full text-[10px] font-bold shrink-0 cursor-pointer transition-colors ${
-                            notificationsEnabled
-                              ? 'theme-crimson-pill'
-                              : 'wood-glass-pill-inner text-white/75 hover:text-white'
-                          }`}
-                        >
-                          {notificationsEnabled ? 'Alerts On' : 'Enable Alerts'}
-                        </button>
+                        <ToggleSwitch label="Reminders" checked={notificationsEnabled} onChange={enabled => {
+                          if (enabled) {
+                            void handleEnablePushNotifications();
+                          } else {
+                            setNotificationsEnabled(false);
+                            triggerToast('Daily push reminders paused.');
+                          }
+                        }} />
                       </div>
 
                       <div className="flex items-center gap-2 pt-0.5">
@@ -3296,17 +3333,24 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
 
           {selectedSponsor && radarActive && <SponsorProfile sponsor={selectedSponsor} track={trackSponsor} onClose={() => setSelectedSponsor(null)} />}
 
+          {showMyConversations && <MyConversations client={client} onClose={() => setShowMyConversations(false)}
+            onProfile={row => {
+              setShowMyConversations(false);
+              setSelectedPeer({ ...row, id: row.peer_id, venueSpot: row.profession, remote: true });
+            }} />}
+
           {selectedPeer && (
             <NearbyProfileFrame label={`Profile of @${selectedPeer.username}`} name={selectedPeer.name}
-              tag={`@${selectedPeer.username}`} subtitle={selectedPeer.venueSpot} onClose={() => setSelectedPeer(null)}
+              tag={`@${selectedPeer.username}`} subtitle={[selectedPeer.venueSpot, selectedPeer.remote && selectedPeer.distanceLabel].filter(Boolean).join(' · ')} onClose={() => setSelectedPeer(null)}
               image={<ProfileImage src={selectedPeer.photo} alt={selectedPeer.name} className="absolute inset-0 size-full object-cover object-top" />}>
                   {selectedPeer.icebreakers?.map(card => <div key={card.title} className="wood-glass-pill space-y-1 rounded-2xl p-3">
                     <p className="text-xs font-semibold text-[var(--accent-secondary)]">Top icebreaker · {card.title}</p><p className="text-sm">{card.prompt}</p>
                   </div>)}
-                  <ConversationSteps room={activePeerIds.has(selectedPeer.id) ? liveRoom : rooms.find(row => row.peer_id === selectedPeer.id)} listening={phoneShake.listening(selectedPeer.id)} inviting={Boolean(liveRoom)}
+                  {selectedPeer.interests?.length > 0 && <p className="text-xs text-white/70">{selectedPeer.interests.join(' · ')}</p>}
+                  {selectedPeer.remote ? <p className="wood-glass-pill rounded-xl p-3 text-xs">Outside Wave and Handshake range.</p> : <ConversationSteps room={activePeerIds.has(selectedPeer.id) ? liveRoom : rooms.find(row => row.peer_id === selectedPeer.id)} listening={phoneShake.listening(selectedPeer.id)} inviting={Boolean(liveRoom)}
                     onWave={() => void wave(selectedPeer, rooms.some(row => row.peer_id === selectedPeer.id && row.waved_back))}
                     onEnableMotion={() => { prepareConnectionAudio(); phoneShake.arm(selectedPeer.id); }}
-                    onEnd={() => void actOnConversation(selectedPeer.id, 'end')} />
+                    onEnd={() => void actOnConversation(selectedPeer.id, 'end')} />}
                   {Number.isFinite(selectedPeer.latitude) && <button type="button" className="wood-glass-pill rounded-full px-3 py-2 text-xs" onClick={() => {
                     setActiveTab('radar'); setRadarDisplayMode('map'); setSelectedPeer(null);
                   }}>Show on map</button>}
@@ -3447,6 +3491,10 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                   </div>
                   <SocialIcebreakers client={client} showPlatforms manualOnly />
 
+                  <ToggleSwitch label="Nationwide discovery visibility" checked={nationwideVisibility.enabled}
+                    disabled={!nationwideVisibility.ready || nationwideVisibility.saving}
+                    onChange={value => void nationwideVisibility.save(value, triggerToast)} />
+                  <p className="text-xs text-white/70">When Nearby is on, other members can see your approximate area.</p>
                   <InterestPicker preferences={preferences} notify={triggerToast} />
                   <RewardInterestPicker preferences={rewardPreferences} notify={triggerToast} />
 

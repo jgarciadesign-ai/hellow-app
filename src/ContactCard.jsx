@@ -1,3 +1,4 @@
+import ToggleSwitch from './ToggleSwitch.jsx';
 import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 
@@ -58,9 +59,8 @@ export default function ContactCard({ profile, onClose }) {
         </div>
         <p className="text-xs text-white/75">Your name and @username are always included. Choose any other details to share.</p>
         {options.filter(([, , value]) => value).map(([id, label]) => (
-          <label key={id} className="flex gap-2 text-sm">
-            <input type="checkbox" checked={!!fields[id]} onChange={event => { setError(''); setFields({ ...fields, [id]: event.target.checked }); }} /> {label}
-          </label>
+          <ToggleSwitch key={id} label={label} checked={!!fields[id]}
+            onChange={checked => { setError(''); setFields({ ...fields, [id]: checked }); }} />
         ))}
         {result?.card === card && <img src={result.src} alt="Contact QR code" className="mx-auto w-40 rounded bg-white" />}
         {error && <p role="alert" className="text-sm">{error}</p>}

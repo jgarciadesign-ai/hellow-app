@@ -1,3 +1,4 @@
+import ToggleSwitch from './ToggleSwitch.jsx';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Plus, X } from 'lucide-react';
 
@@ -108,14 +109,14 @@ function EventEditor({ event, host, onClose, onSave }) {
         <label className="block">Visibility<select className={field} name="visibility" defaultValue={event?.private_event ? 'private' : 'public'}>
           <option value="public">Public</option><option value="private">Invited members only</option>
         </select></label>
-        <label className="flex items-start gap-2"><input type="checkbox" checked={zone} onChange={e => setZone(e.target.checked)} />Authorize Signal reward placement</label>
+        <ToggleSwitch label="Authorize Signal reward placement" checked={zone} onChange={setZone} />
         {zone && <>
           <label className="block">Event area<select className={field} name="area_kind" defaultValue={event?.area_kind || 'outdoor'}>
             <option value="outdoor">Outdoor</option><option value="indoor">Indoor</option><option value="mixed">Indoor and outdoor</option>
           </select></label>
           <label className="block">Authorized boundary (GeoJSON polygon)<textarea className={field} name="boundary" defaultValue={event?.boundary && JSON.stringify(event.boundary)} required /></label>
           <label className="block">Restricted areas (optional GeoJSON)<textarea className={field} name="exclusions" defaultValue={event?.exclusions && JSON.stringify(event.exclusions)} /></label>
-          <label className="flex items-start gap-2"><input type="checkbox" name="consent" required />{consent}</label>
+          <ToggleSwitch name="consent" required label={consent} />
         </>}
         <button type="submit" className={primary}>Review event</button>
       </form>
@@ -189,7 +190,7 @@ export default function InternalEvents({ client, profile, preferences, notify })
     </div>
     {filters && <div className="apple-glass-strong space-y-3 rounded-2xl p-3.5">
       <InterestPicker preferences={preferences} notify={notify} />
-      <label className="flex gap-2 text-xs"><input type="checkbox" checked={onlyInterests} onChange={e => setOnlyInterests(e.target.checked)} />Show my interests only</label>
+      <ToggleSwitch label="Show my interests only" checked={onlyInterests} onChange={setOnlyInterests} />
     </div>}
     {readError && <p role="status" className="text-xs text-white/70">Events are temporarily unavailable.</p>}
     {!readError && onlyInterests && active.length > 0 && !visible.length && <p className="text-xs text-white/70">No upcoming events match your interests.</p>}
