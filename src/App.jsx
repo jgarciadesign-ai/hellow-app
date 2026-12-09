@@ -66,6 +66,8 @@ import connectionConfirmationSound from './assets/connection-confirmation.mp3';
 // "Quest Complete (1)" by Yodguard, via Pixabay.
 import rewardOpeningSound from './assets/reward-opening.mp3';
 
+const DEFAULT_LOCAL_MAP_SCALE = 1;
+
 const OpenFreeMap = React.lazy(() => import('./OpenFreeMap.jsx'));
 
 const DEFAULT_AVATAR_CROP = { zoom: 1.05, x: 50, y: 18 };
@@ -174,7 +176,6 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   const [signalSearch, setSignalSearch] = useState(0);
   const [wants3D, setWants3D] = useState(false);
   const [mapReady, setMapReady] = useState(false);
-  const [followScale, setFollowScale] = useState(1);
   const [projection, setProjection] = useState(null);
   const mapIn3D = wants3D && mapReady;
   const [mapSize, setMapSize] = useState({ width: 0, height: 0 });
@@ -189,7 +190,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   const gesture = useRef(null);
   const [pannedCamera, setPannedCamera] = useState(null);
   const pannedCenter = pannedCamera?.center;
-  const mapScale = pannedCamera?.scale || followScale;
+  const mapScale = pannedCamera?.scale ?? DEFAULT_LOCAL_MAP_SCALE;
   const position = useLivePosition(true, setMapLocationError);
   const { address: location, failed: addressFailed } = useLiveAddress(radarActive, position);
   const { peers: nearby, status: nearbyStatus, publishedPosition } = useNearby(client, radarActive, position);
@@ -226,6 +227,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   const [dismissedDiscoveryPrompt, setDismissedDiscoveryPrompt] = useState(false);
 
   function zoomDiscovery(multiplier, location = viewCoords) {
+    cancelAnimationFrame(recenterFrame.current);
     setPannedCamera({
       scale: Math.min(8, Math.max(MIN_DISCOVERY_SCALE, cameraScale * multiplier)),
       center: project(location.latitude, location.longitude)
@@ -247,25 +249,42 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   }
 
   function recenterMap() {
-    if (!ownMapPosition || !pannedCenter) return;
+    if (!ownMapPosition) return;
     cancelAnimationFrame(recenterFrame.current);
-    setFollowScale(mapScale);
-    const offset = screenOffset(ownMapPosition, pannedCenter);
+
+    function finish() {
+      setPannedCamera(null);
+      if (radarActive) setSignalSearch(search => search + 1);
+    }
+
+    if (!pannedCamera || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      finish();
+      return;
+    }
+
+    const offset = screenOffset(ownMapPosition, cameraCenter);
     const start = performance.now();
-    const duration = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 400;
+    const zoomChange = Math.log2(DEFAULT_LOCAL_MAP_SCALE / cameraScale);
+    const duration = 420 + Math.min(580, Math.abs(zoomChange) * 45);
+
     function animate(now) {
       const fraction = Math.min(1, (now - start) / duration);
       if (fraction === 1) {
-        setPannedCamera(null);
+        finish();
         return;
       }
-      const remaining = (1 - fraction) ** 3;
-      setPannedCamera({ scale: mapScale, center: {
+
+      const progress = fraction * fraction * (3 - 2 * fraction);
+      const scale = cameraScale * 2 ** (zoomChange * progress);
+      // Move most of the way home before the street-level details come into view.
+      const remaining = (1 - progress) ** 2 * Math.min(1, cameraScale / scale);
+      setPannedCamera({ scale, center: {
         x: ownMapPosition.x + offset.x * remaining,
         y: ownMapPosition.y + offset.y * remaining
       } });
       recenterFrame.current = requestAnimationFrame(animate);
     }
+
     recenterFrame.current = requestAnimationFrame(animate);
   }
 
