@@ -476,7 +476,13 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   }
 
   const [selectedPeer, setSelectedPeer] = useState(null);
-  const selectedPeerIsNearby = peers.some(peer => peer.id === selectedPeer?.id);
+  const selectedNearbyPeer = peers.find(peer => peer.id === selectedPeer?.id);
+  const selectedPeerIsNearby = Boolean(selectedNearbyPeer);
+  const selectedDiscoveryPeer = discovery.rows.find(peer => peer.id === selectedPeer?.id);
+  const selectedIcebreakers = selectedNearbyPeer?.icebreakers ?? (selectedDiscoveryPeer
+    ? selectedDiscoveryPeer.icebreakerPrompt ? [{ title: selectedDiscoveryPeer.icebreakerTitle, prompt: selectedDiscoveryPeer.icebreakerPrompt }] : []
+    : selectedPeer?.icebreakers);
+  const selectedPeerLevel = selectedNearbyPeer && getSocialLevelInfo(selectedNearbyPeer.connectionsCount);
   const selectedPeerIsRemote = selectedPeer?.remote && !selectedPeerIsNearby;
   const [waveStates, setWaveStates] = useState({});
   const [conversationSeconds, setConversationSeconds] = useState({});
@@ -1216,7 +1222,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
     triggerToast(customToastMsg || 'Live Party Share ended for everyone.');
   };
 
-  async function saveIcebreaker() {
+  async function saveIcebreaker(feature) {
     if (isGenerating) return;
     const title = customIcebreakerTitle.trim();
     const prompt = customMilestone.trim();
@@ -1230,9 +1236,11 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
         user_id: profile.id, title, prompt, is_custom: true, media_payload: media
       }).select().single();
       if (error) { triggerToast('Could not save your icebreaker. Try again.'); return; }
-      setMyCards(current => [icebreakerFromRow(data), ...current.filter(card => card.id !== data.id)]);
+      const card = icebreakerFromRow(data);
+      setMyCards(current => [card, ...current.filter(item => item.id !== data.id)]);
       setShowAddIcebreakerModal(false);
-      triggerToast('Icebreaker saved to your account.');
+      if (feature) await setNearbyIcebreaker(card);
+      else triggerToast('Icebreaker saved to your account.');
     } finally { setIsGenerating(false); }
   }
 
@@ -3392,10 +3400,16 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
           {selectedPeer && (
             <NearbyProfileFrame label={`Profile of @${selectedPeer.username}`} name={selectedPeer.name}
               tag={`@${selectedPeer.username}`} subtitle={[selectedPeer.venueSpot, selectedPeerIsRemote && Number.isFinite(selectedPeer.latitude) && 'Approximate area'].filter(Boolean).join(' · ')} onClose={() => setSelectedPeer(null)}
+              badges={selectedNearbyPeer && <>
+                <span className="wood-glass-pill rounded-full px-2 py-1 text-xs">{selectedNearbyPeer.distanceLabel}</span>
+                <span className="wood-glass-pill rounded-xl px-2 py-1 text-xs">{selectedPeerLevel.emoji} {selectedPeerLevel.title} · Level {selectedPeerLevel.degree}</span>
+              </>}
               image={<ProfileImage src={selectedPeer.photo} alt={selectedPeer.name} className="absolute inset-0 size-full object-cover object-top" />}>
-                  {selectedPeer.icebreakers?.map(card => <div key={card.title} className="wood-glass-pill space-y-1 rounded-2xl p-3">
-                    <p className="text-xs font-semibold text-[var(--accent-secondary)]">Top icebreaker · {card.title}</p><p className="text-sm">{card.prompt}</p>
+                  {selectedIcebreakers?.map(card => <div key={card.title} className="wood-glass-pill space-y-1 rounded-2xl p-3">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-[var(--accent-secondary)]">Top Icebreaker · {card.title}</p>
+                    <p className="text-sm">“{card.prompt}”</p>
                   </div>)}
+                  {!selectedIcebreakers?.length && <p className="text-xs text-white/70">No featured Icebreaker yet.</p>}
                   {selectedPeer.interests?.length > 0 && <p className="text-xs text-white/70">{selectedPeer.interests.join(' · ')}</p>}
                   {selectedPeerIsRemote ? <p className="wood-glass-pill rounded-xl p-3 text-xs">
                     {!radarActive ? 'Turn on Nearby to check Wave range.'
@@ -3404,6 +3418,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                   </p> : <ConversationSteps room={activePeerIds.has(selectedPeer.id) ? liveRoom : rooms.find(row => row.peer_id === selectedPeer.id)} listening={phoneShake.listening(selectedPeer.id)} inviting={Boolean(liveRoom)}
                     onWave={() => void wave(selectedPeer, rooms.some(row => row.peer_id === selectedPeer.id && row.waved_back))}
                     onEnableMotion={() => { prepareConnectionAudio(); phoneShake.arm(selectedPeer.id); }}
+                    onShakeHands={phoneShake.desktop ? () => { prepareConnectionAudio(); return actOnConversation(selectedPeer.id, 'shake'); } : undefined}
                     onEnd={() => void actOnConversation(selectedPeer.id, 'end')} />}
                   {Number.isFinite(selectedPeer.latitude) && <button type="button" className="wood-glass-pill rounded-full px-3 py-2 text-xs" onClick={() => {
                     zoomDiscovery(1, selectedPeer);
@@ -3709,7 +3724,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                           triggerToast('Enter an icebreaker title and description first.');
                           return;
                         }
-                        void saveIcebreaker();
+                        void saveIcebreaker(e.nativeEvent.submitter?.value === 'feature');
                       }}
                       className="space-y-3 pt-1 border-t border-white/10"
                     >
@@ -3813,6 +3828,10 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                       className="flex-1 py-2.5 rounded-full theme-cta-btn text-xs font-bold shadow-md cursor-pointer"
                     >
                       {isGenerating ? 'Saving...' : 'Save Icebreaker'}
+                    </button>
+                    <button type="submit" form="custom-icebreaker-form" value="feature" disabled={isGenerating}
+                      className="flex-1 rounded-full wood-glass-pill px-2 py-2.5 text-xs font-semibold">
+                      Save and feature
                     </button>
                   </div>
                 </div>

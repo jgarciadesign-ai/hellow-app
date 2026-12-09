@@ -65,9 +65,12 @@ export function usePhoneShake(rooms, sendShake) {
   const [mode, setMode] = useState('manual');
   const send = useRef(sendShake);
   const pending = useRef(false);
+  const desktop = !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
+    && !(navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   useEffect(() => { send.current = sendShake; }, [sendShake]);
 
   function arm(id) {
+    if (desktop) return;
     setPeerId(id);
     const motion = window.DeviceMotionEvent;
     if (!motion) return;
@@ -117,20 +120,31 @@ export function usePhoneShake(rooms, sendShake) {
     return () => window.removeEventListener('devicemotion', motion);
   }, [waiting, mode, peerId]);
 
-  return { arm, listening: id => peerId === id && mode === 'motion' };
+  return { arm, desktop, listening: id => peerId === id && mode === 'motion' };
 }
 
-export function ConversationSteps({ room, listening, inviting, onWave, onEnableMotion, onEnd }) {
+export function ConversationSteps({ room, listening, inviting, onWave, onEnableMotion, onShakeHands, onEnd }) {
+  const [confirming, setConfirming] = useState(false);
+  async function confirmHandshake() {
+    setConfirming(true);
+    try { await onShakeHands(); }
+    finally { setConfirming(false); }
+  }
   if (room?.session_id) return <div className="red-glass flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-sm">
     <span>Connected now</span>
     <button type="button" className="wood-glass-pill rounded-full px-3 py-1.5 text-xs font-semibold" onClick={onEnd}>End conversation</button>
   </div>;
   if (room?.waved && room?.waved_back) return (
     <div className="space-y-2">
-      {room.tapped ? <p role="status" className="text-sm">Shake received. Waiting for them to shake…</p> : <>
-        <p role="status" className="text-sm">Come within about 10 feet and shake your own phones.</p>
-        {listening
-          ? <p className="text-xs text-white/75">Listening for both shakes.</p>
+      {room.tapped ? <p role="status" className="text-sm">Handshake confirmed. Waiting for the other person…</p> : <>
+        <p role="status" className="text-sm">{onShakeHands
+          ? 'Come within about 10 feet, then click Shake hands.'
+          : 'Come within about 10 feet, then shake your phone.'}</p>
+        {onShakeHands
+          ? <button type="button" disabled={confirming} className="theme-cta-btn rounded-full px-3 py-2 text-xs font-semibold"
+              onClick={() => void confirmHandshake()}>{confirming ? 'Confirming…' : 'Shake hands'}</button>
+          : listening
+          ? <p className="text-xs text-white/75">Listening for your shake.</p>
           : <button type="button" className="theme-cta-btn rounded-full px-3 py-2 text-xs font-semibold" onClick={onEnableMotion}>Enable shake detection</button>}
       </>}
     </div>
