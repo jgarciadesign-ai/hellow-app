@@ -69,10 +69,8 @@ export function useLivePosition(enabled, onError) {
           ? 'Allow location for HELLOW in your browser settings, then try again.'
           : 'Waiting for a GPS fix. Check that your device’s Location Services are on.');
       }
-      function fail(error) {
-        if (generation !== current || document.hidden) return;
-        if (error.code === 1) { warn(error); return; }
-        if (fallbackPending) return;
+      function requestNetworkFix() {
+        if (generation !== current || document.hidden || fallbackPending) return;
         fallbackPending = true;
         navigator.geolocation.getCurrentPosition(
           fix => { if (generation === current) fallbackPending = false; receive(fix); },
@@ -80,7 +78,13 @@ export function useLivePosition(enabled, onError) {
           { enableHighAccuracy: false, maximumAge: 0, timeout: 6500 }
         );
       }
+      function fail(error) {
+        if (error.code === 1) warn(error);
+        else requestNetworkFix();
+      }
       const options = { enableHighAccuracy: true, maximumAge: 5000, timeout: 12000 };
+      // Desktops can often obtain a network-assisted fix before the high-accuracy request finishes.
+      requestNetworkFix();
       watch = navigator.geolocation.watchPosition(receive, fail, options);
       function refresh() {
         if (refreshPending || Date.now() - (recentFix?.timestamp ?? 0) < 10000) return;

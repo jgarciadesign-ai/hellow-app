@@ -475,6 +475,8 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   }
 
   const [selectedPeer, setSelectedPeer] = useState(null);
+  const selectedPeerIsNearby = peers.some(peer => peer.id === selectedPeer?.id);
+  const selectedPeerIsRemote = selectedPeer?.remote && !selectedPeerIsNearby;
   const [waveStates, setWaveStates] = useState({});
   const [conversationSeconds, setConversationSeconds] = useState({});
   const [conversationSession, setConversationSession] = useState({
@@ -2475,14 +2477,16 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                         cameraCenter, mapSize, ownMapOffset || undefined, true, cameraScale, mapIn3D ? projection : null
                       ).map(({ peer: item, x, y }) => (
                         <button key={item.id} type="button" aria-label={item.count ? `Zoom to ${item.count} discoverable members` : `View @${item.username}`}
-                          className="absolute z-[46] grid min-h-10 min-w-10 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border border-[#a69afa] bg-[#29264c] px-2 text-xs font-bold"
+                          className={item.count
+                            ? 'absolute z-[46] grid min-h-10 min-w-10 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border border-[#a69afa] bg-[#29264c] px-2 text-xs font-bold'
+                            : 'absolute z-[46] -translate-x-1/2 -translate-y-full'}
+                          title={item.count ? undefined : `@${item.username} · approximate area`}
                           style={{ left: `calc(50% + ${x}px)`, top: `calc(50% + ${y}px)` }}
                           onClick={() => item.count ? zoomDiscovery(8,item) : setSelectedPeer({
                             ...item, remote: true,
-                            distanceLabel: coords ? `About ${Math.round(distanceMeters(coords,item)/1609.344)} mi away` : '',
                             icebreakers: item.icebreakerPrompt ? [{ title: item.icebreakerTitle, prompt: item.icebreakerPrompt }] : []
                           })}>
-                          {item.count || <ProfileImage src={item.photo} alt="" className="size-8 rounded-full object-cover" />}
+                          {item.count || <MapPhotoPin photo={item.photo} />}
                         </button>
                       ))}
                       {mapCenter && (
@@ -3379,17 +3383,22 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
 
           {selectedPeer && (
             <NearbyProfileFrame label={`Profile of @${selectedPeer.username}`} name={selectedPeer.name}
-              tag={`@${selectedPeer.username}`} subtitle={[selectedPeer.venueSpot, selectedPeer.remote && selectedPeer.distanceLabel].filter(Boolean).join(' · ')} onClose={() => setSelectedPeer(null)}
+              tag={`@${selectedPeer.username}`} subtitle={[selectedPeer.venueSpot, selectedPeerIsRemote && Number.isFinite(selectedPeer.latitude) && 'Approximate area'].filter(Boolean).join(' · ')} onClose={() => setSelectedPeer(null)}
               image={<ProfileImage src={selectedPeer.photo} alt={selectedPeer.name} className="absolute inset-0 size-full object-cover object-top" />}>
                   {selectedPeer.icebreakers?.map(card => <div key={card.title} className="wood-glass-pill space-y-1 rounded-2xl p-3">
                     <p className="text-xs font-semibold text-[var(--accent-secondary)]">Top icebreaker · {card.title}</p><p className="text-sm">{card.prompt}</p>
                   </div>)}
                   {selectedPeer.interests?.length > 0 && <p className="text-xs text-white/70">{selectedPeer.interests.join(' · ')}</p>}
-                  {selectedPeer.remote ? <p className="wood-glass-pill rounded-xl p-3 text-xs">Outside Wave and Handshake range.</p> : <ConversationSteps room={activePeerIds.has(selectedPeer.id) ? liveRoom : rooms.find(row => row.peer_id === selectedPeer.id)} listening={phoneShake.listening(selectedPeer.id)} inviting={Boolean(liveRoom)}
+                  {selectedPeerIsRemote ? <p className="wood-glass-pill rounded-xl p-3 text-xs">
+                    {!radarActive ? 'Turn on Nearby to check Wave range.'
+                      : nearbyStatus !== 'Nearby is on' ? 'Waiting for your current location to check Wave range.'
+                      : 'This member’s proximity hasn’t been verified. Wave and Handshake require both devices to share a recent location.'}
+                  </p> : <ConversationSteps room={activePeerIds.has(selectedPeer.id) ? liveRoom : rooms.find(row => row.peer_id === selectedPeer.id)} listening={phoneShake.listening(selectedPeer.id)} inviting={Boolean(liveRoom)}
                     onWave={() => void wave(selectedPeer, rooms.some(row => row.peer_id === selectedPeer.id && row.waved_back))}
                     onEnableMotion={() => { prepareConnectionAudio(); phoneShake.arm(selectedPeer.id); }}
                     onEnd={() => void actOnConversation(selectedPeer.id, 'end')} />}
                   {Number.isFinite(selectedPeer.latitude) && <button type="button" className="wood-glass-pill rounded-full px-3 py-2 text-xs" onClick={() => {
+                    zoomDiscovery(1, selectedPeer);
                     setActiveTab('radar'); setRadarDisplayMode('map'); setSelectedPeer(null);
                   }}>Show on map</button>}
             </NearbyProfileFrame>
