@@ -1,3 +1,5 @@
+import ConversationActivity from './ConversationActivity.jsx';
+import { Activity, Minus } from 'lucide-react';
 import MyConversations from './MyConversations.jsx';
 import { MIN_DISCOVERY_SCALE, useNationwideDiscovery, useNationwideVisibility } from './nationwideDiscovery.js';
 import ToggleSwitch from './ToggleSwitch.jsx';
@@ -2394,6 +2396,10 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                             }} className="map-glass-button">
                             <Gift className="size-5" />
                           </button>
+                          <button type="button" aria-label="Zoom in" className="map-glass-button"
+                            disabled={cameraScale >= 8} onClick={() => zoomDiscovery(2)}><Plus className="size-5" /></button>
+                          <button type="button" aria-label="Zoom out" className="map-glass-button"
+                            disabled={cameraScale <= MIN_DISCOVERY_SCALE} onClick={() => zoomDiscovery(0.5)}><Minus className="size-5" /></button>
                           <button type="button" aria-label="Recenter on my location" disabled={!coords}
                             onClick={recenterMap} className="map-glass-button">
                             <Navigation className="size-5" />
@@ -2422,12 +2428,6 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                       {!mapCenter && <p role="status" className="pointer-events-none absolute inset-x-5 top-44 z-40 mx-auto w-fit rounded-xl bg-[#181825]/95 px-3 py-2 text-xs">
                         {mapLocationError || 'Finding your location…'}
                       </p>}
-                      <div className="absolute bottom-24 right-5 z-[65] flex gap-1" aria-label="Map zoom">
-                        <button type="button" aria-label="Zoom out" className="map-control-glass map-glass-button rounded-full"
-                          disabled={cameraScale <= MIN_DISCOVERY_SCALE} onClick={() => zoomDiscovery(0.5)}>−</button>
-                        <button type="button" aria-label="Zoom in" className="map-control-glass map-glass-button rounded-full"
-                          disabled={cameraScale >= 8} onClick={() => zoomDiscovery(2)}>+</button>
-                      </div>
                       {(discovery.error || (!mapCenter && discovery.loading)) && (
                         <p role="status" className="pointer-events-none absolute inset-x-5 bottom-28 z-40 mx-auto w-fit rounded-xl bg-[#181825]/95 px-3 py-2 text-xs">
                           {discovery.error ? 'Nationwide discovery is temporarily unavailable.' : 'Finding people on the map…'}
@@ -3157,6 +3157,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
               </div>
             )}
 
+            {activeTab === 'activity' && <ConversationActivity client={client} />}
             {activeTab === 'events' && <InternalEvents client={client} profile={profile} preferences={preferences} notify={triggerToast} />}
           </div>
 
@@ -3278,7 +3279,8 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
 
               {[
                 { id: 'rewards', label: 'Wallet', icon: Wallet },
-                { id: 'events', label: 'Events', icon: CalendarDays }
+                { id: 'events', label: 'Events', icon: CalendarDays },
+                { id: 'activity', label: 'Activity', icon: Activity }
               ].map((tab) => {
                 const IconComponent = tab.icon;
                 const isActive = activeTab === tab.id;
