@@ -2409,6 +2409,11 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                           disabled={!mapReady} aria-label={mapIn3D ? 'Switch to 2D map' : 'Switch to 3D map'}
                           title={!mapReady ? '3D requires the vector map' : undefined}
                           onClick={() => setWants3D(value => !value)}>{mapIn3D ? '2D' : '3D'}</button>
+                        <button type="button" aria-label="Activity" title="Activity"
+                          className="map-control-glass map-glass-button rounded-full"
+                          onClick={() => { closeAllOverlays(); setActiveTab('activity'); }}>
+                          <Activity className="size-5" />
+                        </button>
                         {signalsOpen && <section id="nearby-signals" aria-label="Nearby Signals" className="map-control-glass absolute right-12 top-0 w-[min(65vw,16rem)] rounded-2xl p-3 text-xs">
                           <div className="mb-2 flex items-center justify-between gap-2">
                             <h2 className="font-semibold">Signals · {radarActive ? affiliate.drops.length : 0}</h2>
@@ -3279,8 +3284,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
 
               {[
                 { id: 'rewards', label: 'Wallet', icon: Wallet },
-                { id: 'events', label: 'Events', icon: CalendarDays },
-                { id: 'activity', label: 'Activity', icon: Activity }
+                { id: 'events', label: 'Events', icon: CalendarDays }
               ].map((tab) => {
                 const IconComponent = tab.icon;
                 const isActive = activeTab === tab.id;
