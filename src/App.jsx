@@ -2,7 +2,7 @@ import ProfileConnections from './ProfileConnections.jsx';
 import IcebreakerCover from './IcebreakerCover.jsx';
 import ConversationActivity from './ConversationActivity.jsx';
 import { Activity, Minus } from 'lucide-react';
-import MyConversations from './MyConversations.jsx';
+import SharedConnectionContact, { ConnectionContactSettings } from './SharedConnectionContact.jsx';
 import { MIN_DISCOVERY_SCALE, useNationwideDiscovery, useNationwideVisibility } from './nationwideDiscovery.js';
 import ToggleSwitch from './ToggleSwitch.jsx';
 import BrandRewards, { RewardInterestPicker, useRewardInterests } from './BrandRewards.jsx';
@@ -165,9 +165,9 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
     if (audio) audio.context.close().catch(() => {});
   }, []);
 
-  const [activeTab, setActiveTab] = useState('radar');
+  const [activeTab, setActiveTab] = useState(() => new URLSearchParams(window.location.search).has('activity') ? 'activity' : 'radar');
   const [connectionsRevision, setConnectionsRevision] = useState(0);
-  const [showMyConversations, setShowMyConversations] = useState(false);
+  const [connectionContact, setConnectionContact] = useState(null);
   const [personaHeaderVisible, setPersonaHeaderVisible] = useState(true);
 
   const nearbyPreference = `hellow-nearby:${profile.id}`;
@@ -347,7 +347,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
       triggerCelebration(connectionConfirmationSound, room.display_name, true);
       void onRefreshConnections().catch(() => {});
     },
-    onEnded: () => triggerToast('Conversation ended. You can collect it in My Conversations.'),
+    onEnded: () => triggerToast('Conversation ended. Add the Icebreakers you discussed in Activity.'),
     onPoints: balance => {
       const change = balance - lastServerPoints.current;
       if (change > 0) {
@@ -2883,9 +2883,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                         </div>
                       ))}
                     </div>
-                    <button type="button" className="wood-glass-pill w-full rounded-2xl px-4 py-3 text-left text-sm font-semibold"
-                      onClick={() => setShowMyConversations(true)}>My Conversations</button>
-                    <ProfileConnections client={client} revision={connectionsRevision} onProfile={row => setSelectedPeer({
+                    <ProfileConnections client={client} revision={connectionsRevision} onContact={setConnectionContact} onProfile={row => setSelectedPeer({
                       ...row, id: row.peer_id, venueSpot: row.profession, remote: true,
                       icebreakers: row.icebreaker_prompt ? [{ title: row.icebreaker_title, prompt: row.icebreaker_prompt }] : []
                     })} />
@@ -2894,7 +2892,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                         <h3 className="text-xs font-semibold uppercase tracking-wider text-white/75">{liveRoom ? `Live conversation · ${liveMembers.length + 1} people` : 'Live conversations'}</h3>
                         <button type="button" className="wood-glass-pill rounded-full px-3 py-1 text-xs" onClick={() => setShowQuickConnectSheet(true)}>+ Connect</button>
                       </div>
-                      {!activeRooms.length && <p className="text-xs text-white/70">Wave to someone nearby, then each shake your own phone to start a conversation.</p>}
+                      {!activeRooms.length && <p className="text-xs text-white/70">Wave to someone nearby to start. A verified Handshake shares the contact fields you’ve enabled.</p>}
                       {activeRooms.map(room => {
                         const seconds = Math.max(0, Math.floor((Date.now() - Date.parse(room.started_at)) / 1000));
                         return <article key={room.session_id} className="red-glass space-y-3 rounded-2xl p-3">
@@ -3438,11 +3436,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
 
           {selectedSponsor && radarActive && <SponsorProfile sponsor={selectedSponsor} track={trackSponsor} onClose={() => setSelectedSponsor(null)} />}
 
-          {showMyConversations && <MyConversations client={client} onClose={() => setShowMyConversations(false)}
-            onProfile={row => {
-              setShowMyConversations(false);
-              setSelectedPeer({ ...row, id: row.peer_id, venueSpot: row.profession, remote: true });
-            }} />}
+          {connectionContact && <SharedConnectionContact client={client} peer={connectionContact} onClose={() => setConnectionContact(null)} />}
 
           {selectedPeer && (
             <NearbyProfileFrame label={`Profile of @${selectedPeer.username}`} name={selectedPeer.name}
@@ -3602,6 +3596,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                     <button type="button" onClick={onManageAccount} className="wood-glass-pill rounded-xl px-3 py-2 text-xs font-semibold">Manage account</button>
                     <button type="button" disabled={signingOut} onClick={onSignOut} className="hellow-app-signout rounded-xl wood-glass-pill px-3 py-2 text-xs font-semibold disabled:opacity-60">Sign out</button>
                   </div>
+                  <ConnectionContactSettings client={client} profile={profile} />
                   <SocialIcebreakers client={client} showPlatforms manualOnly />
 
                   <ToggleSwitch label="Nationwide discovery visibility" checked={nationwideVisibility.enabled}

@@ -3,14 +3,14 @@ import { Contact } from 'lucide-react';
 
 const connectionDate = new Intl.DateTimeFormat('en-US', { month: '2-digit', day: '2-digit', year: '2-digit', timeZone: 'UTC' });
 
-export default function ProfileConnections({ client, revision, onProfile }) {
+export default function ProfileConnections({ client, revision, onProfile, onContact }) {
   const [rows, setRows] = useState(null);
   const [error, setError] = useState(false);
   useEffect(() => {
     let active = true;
     async function refresh() {
       if (document.hidden) return;
-      const { data, error } = await client.rpc('hellow_verified_connections');
+      const { data, error } = await client.rpc('hellow_connection_directory');
       if (!active) return;
       setError(Boolean(error));
       if (!error) setRows(data);
@@ -34,8 +34,9 @@ export default function ProfileConnections({ client, revision, onProfile }) {
           <span className="hidden max-w-[34%] truncate text-right text-[var(--accent-secondary)] @min-[16rem]:inline">@{row.username}</span>
           <time dateTime={row.verified_at} className="shrink-0 tabular-nums text-white/75">{connectionDate.format(new Date(row.verified_at)).replaceAll('/', '.')}</time>
         </button>
-        <button type="button" disabled aria-label="No contact shared in HELLOW" title="No contact shared in HELLOW"
-          className="map-control-glass grid size-7 shrink-0 place-items-center rounded-full opacity-50"><Contact className="size-3.5" /></button>
+        <button type="button" disabled={!row.contact_available} onClick={() => onContact(row)}
+          aria-label={row.contact_available ? `View shared contact for ${row.name}` : 'No contact shared in HELLOW'}
+          className="map-control-glass grid size-7 shrink-0 place-items-center rounded-full disabled:opacity-50"><Contact className="size-3.5" /></button>
       </li>)}
     </ul>
   </section>;
