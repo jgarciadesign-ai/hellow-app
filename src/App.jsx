@@ -1,3 +1,4 @@
+import BrandRewards, { RewardInterestPicker, useRewardInterests } from './BrandRewards.jsx';
 import { NearbyProfileFrame, SponsorMarker, SponsorProfile, useSponsors } from './Sponsors.jsx';
 import InternalEvents, { InterestPicker, useInterests } from './InternalEvents.jsx';
 import { SignalRedemption, useAffiliateRewards } from './AffiliateReward.jsx';
@@ -972,6 +973,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   const [adReportCustomText, setAdReportCustomText] = useState('');
   const [meltingAdIds, setMeltingAdIds] = useState([]);
   const preferences = useInterests(client);
+  const rewardPreferences = useRewardInterests(client);
   const [toastMessage, setToastMessage] = useState(null);
 
   const closeAllOverlays = () => {
@@ -2768,6 +2770,13 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
             {/* ==================== TAB 3: REWARDS & LOCAL PARTNER PERKS ==================== */}
             {activeTab === 'rewards' && (
               <div className="space-y-5">
+                <BrandRewards client={client} interests={rewardPreferences.selected} onUnlock={async balance => {
+                  const deducted = lastServerPoints.current - balance;
+                  setPoints(current => Math.max(0, current - deducted));
+                  lastServerPoints.current = balance;
+                  triggerToast('Brand Reward saved to your Wallet.');
+                  await affiliate.refreshWallet();
+                }} />
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--accent-secondary)]">
@@ -3439,6 +3448,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                   <SocialIcebreakers client={client} showPlatforms manualOnly />
 
                   <InterestPicker preferences={preferences} notify={triggerToast} />
+                  <RewardInterestPicker preferences={rewardPreferences} notify={triggerToast} />
 
                   {/* Color Theme Selector */}
                   <div className="space-y-2">

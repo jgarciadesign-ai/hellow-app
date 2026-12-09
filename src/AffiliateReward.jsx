@@ -51,7 +51,7 @@ export function useAffiliateRewards(client, nearby, publishedPosition, signalSea
     return data?.find(item => item.id === offer) || null;
   }
 
-  return { drops, wallet, claim };
+  return { drops, wallet, claim, refreshWallet };
 }
 
 export function SignalRedemption({ offer }) {
