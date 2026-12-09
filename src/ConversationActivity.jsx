@@ -78,7 +78,9 @@ function ActivityEntry({ entry, client, onAction, onChanged }) {
     </div>
     {entry.own && entry.ended && !topics && <button type="button" className="text-xs font-medium text-[var(--accent-secondary)]"
       onClick={() => setTopics(true)}>{entry.published ? 'Manage topics and privacy' : 'Add or review topics'}</button>}
-    {entry.own && !entry.ended && <p className="text-xs text-white/65">Conversation in progress</p>}
+    {entry.own && entry.live && <p role="status" className="activity-live-status flex items-center gap-2 text-xs font-semibold">
+      <span className="activity-live-dot" aria-hidden="true" />Conversation in progress
+    </p>}
     {topics && <EncounterTopics client={client} entry={entry} onClose={() => setTopics(false)} onChanged={onChanged} />}
     {options && <button type="button" className="text-xs underline" onClick={() => setHidden(true)}>Hide from this view</button>}
     {commentsOpen && <div className="space-y-2 text-sm">

@@ -87,7 +87,8 @@ export default function EncounterTopics({ client, entry, onChanged, onClose }) {
       if (error || !data) { setError('Could not load conversation Icebreakers.'); return; }
       setRecord(data);
       setEditing(!data.saved.length);
-      setChosen(data.saved.filter(saved => data.cards.some(card => card.id === saved.id)).map(card => card.id));
+      const initial = data.saved.length ? data.saved.map(card => card.id) : data.suggested ?? [];
+      setChosen(initial.filter(id => data.cards.some(card => card.id === id)));
     });
     return () => { active = false; };
   }, [client, entry.id]);

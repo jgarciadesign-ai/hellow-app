@@ -806,3 +806,20 @@ html[data-hellow-standalone] {
   inset: 0;
   background: linear-gradient(to bottom, transparent 32%, #15151c 88%);
 }
+
+.activity-live-status { color: #ef1e5a; }
+.activity-live-dot {
+  width: .42rem;
+  height: .42rem;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 .48rem currentColor;
+  animation: activity-live-pulse 2.4s ease-in-out infinite;
+}
+@keyframes activity-live-pulse {
+  0%, 100% { opacity: .68; }
+  50% { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .activity-live-dot { animation: none; }
+}

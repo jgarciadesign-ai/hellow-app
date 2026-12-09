@@ -1307,7 +1307,9 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
       if (error) { triggerToast(remove ? 'Could not delete your icebreaker.' : 'Could not update your icebreaker.'); return; }
       setMyCards(current => remove ? current.filter(item => item.id !== card.id)
         : current.map(item => item.id === card.id ? { ...item, active: !card.active } : item));
-      if ((remove || card.active) && featuredIcebreaker?.card_id === card.id) setFeaturedIcebreaker(null);
+      const { data: featured, error: featureError } = await client.from('hellow_featured_icebreakers')
+        .select('title,prompt,card_id').eq('user_id', profile.id).maybeSingle();
+      if (!featureError) setFeaturedIcebreaker(featured);
       setPendingDeleteCard(null);
       if (remove) triggerToast('Icebreaker deleted.');
     } finally { setCardAction(false); }
@@ -2816,12 +2818,10 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                         </button>
                       </div>
 
-                      {featuredIcebreaker && <div className="apple-glass space-y-1 rounded-2xl p-3 text-xs">
-                        <div className="flex justify-between gap-2"><strong>Top icebreaker shared nearby</strong>
-                          <button type="button" className="underline" onClick={() => void setNearbyIcebreaker(null)}>Remove</button></div>
-                        <p>{featuredIcebreaker.title} · {featuredIcebreaker.prompt}</p>
-                      </div>}
-                      {myCards.map((card) => (
+                      {[
+                        ...myCards.filter(card => card.id === featuredIcebreaker?.card_id),
+                        ...myCards.filter(card => card.id !== featuredIcebreaker?.card_id)
+                      ].map((card) => (
                         <div
                           key={card.id}
                           className={`${
@@ -2831,12 +2831,13 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                           }`}
                         >
                           {card.media && <IcebreakerCover media={card.media} fullBleed />}
+                          {featuredIcebreaker?.card_id === card.id && <span className={`text-[10px] font-bold uppercase tracking-wider text-[var(--accent-secondary)] ${card.media ? 'absolute left-4 top-4 rounded-full bg-black/75 px-2.5 py-1' : 'block'}`}>Top Icebreaker Featured</span>}
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--accent-secondary)]">
-                              {featuredIcebreaker?.card_id === card.id ? 'Featured Icebreaker' : card.source}
+                              {featuredIcebreaker?.card_id !== card.id && card.source}
                             </span>
                             <div className="flex items-center gap-1.5">
-                              {card.isCustom && card.active && featuredIcebreaker?.card_id !== card.id && <button type="button" className="wood-glass-pill-inner rounded-full px-2 py-1 text-[10px]" onClick={() => void setNearbyIcebreaker(card)}>Feature nearby</button>}
+                              {card.isCustom && card.active && featuredIcebreaker?.card_id !== card.id && <button type="button" className="wood-glass-pill-inner rounded-full px-2 py-1 text-[10px]" onClick={() => void setNearbyIcebreaker(card)}>Feature this</button>}
                               <button
                                 type="button"
                                 onClick={() => {
