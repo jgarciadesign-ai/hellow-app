@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { distanceMeters } from './liveMap.js';
+import { distanceMeters, PRECISE_ACCURACY_METERS } from './liveMap.js';
 
 const emptyPeers = [];
-const offline = { p_lat: null, p_lon: null, p_accuracy: null };
+const offline = { p_lat: null, p_lon: null, p_accuracy: null, p_fix_at: null };
 const maximumFixAge = 55000;
 const maximumAccuracy = 250;
 
@@ -20,108 +20,139 @@ async function withLocationTimeout(request, parent) {
   }
 }
 
-export function useLivePosition(enabled, onError, requestVersion = 0) {
+const locationOptions = { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 };
+
+export function useLivePosition(onError, requestVersion = 0) {
   const [position, setPosition] = useState(null);
+  const [accuracyStatus, setAccuracyStatus] = useState('');
   const onErrorRef = useRef(onError);
   useEffect(() => { onErrorRef.current = onError; }, [onError]);
 
   useEffect(() => {
-    if (!enabled) {
-      setPosition(null);
-      return;
-    }
-    if (!navigator.geolocation) {
+    const geolocation = navigator.geolocation;
+    if (!geolocation) {
       onErrorRef.current('Location is unavailable in this browser.');
       return;
     }
-    let generation = 0;
+
     let watch;
-    let heartbeat;
-    let recentFix = null;
-    let warned = false;
-    let fallbackPending = false;
-    let refreshPending = false;
+    let retry;
+    let generation = 0;
+    let latestTimestamp = 0;
+    let lastFallback = 0;
     function stop() {
       generation++;
-      navigator.geolocation.clearWatch(watch);
-      refreshPending = false;
-      fallbackPending = false;
-      clearInterval(heartbeat);
+      if (watch !== undefined) geolocation.clearWatch(watch);
+      clearTimeout(retry);
     }
+
     function start() {
       stop();
       if (document.hidden) return;
       const current = generation;
-      const receive = fix => {
-        if (generation !== current || fix.timestamp < (recentFix?.timestamp ?? 0)) return;
-        if (Date.now() - fix.timestamp >= maximumFixAge) return;
-        if (recentFix && Date.now() - recentFix.timestamp < 18000
-          && fix.coords.accuracy > maximumAccuracy && recentFix.coords.accuracy <= maximumAccuracy) return;
-        recentFix = fix;
-        warned = false;
+      function scheduleRefresh() {
+        clearTimeout(retry);
+        // A stationary device may stop emitting watch updates. Reacquire
+        // through the same watcher so verification can still require a fresh fix.
+        retry = setTimeout(start, 20000);
+      }
+      scheduleRefresh();
+      function receive(fix) {
+        if (generation !== current || fix.timestamp <= latestTimestamp
+          || Date.now() - fix.timestamp >= maximumFixAge
+          || !Number.isFinite(fix.coords.accuracy) || fix.coords.accuracy < 0) return;
+        latestTimestamp = fix.timestamp;
         setPosition(fix);
-      };
-      function warn(error) {
-        if (generation !== current || warned || error.code !== 1 && recentFix?.timestamp > Date.now() - maximumFixAge) return;
-        warned = true;
-        if (error.code === 1) { recentFix = null; setPosition(null); }
-        onErrorRef.current(error.code === 1
-          ? 'Allow location for HELLOW in your browser settings, then try again.'
-          : 'Your browser hasn’t provided a fresh location. Check Location Services and this site’s location permission.');
+        onErrorRef.current('');
+        setAccuracyStatus((fix.approximate || fix.coords.accuracy > PRECISE_ACCURACY_METERS)
+          ? `Approximate location (±${Math.ceil(fix.coords.accuracy)} m). Waiting for precise GPS.`
+          : '');
+        scheduleRefresh();
       }
-      function requestNetworkFix() {
-        if (generation !== current || document.hidden || fallbackPending) return;
-        fallbackPending = true;
-        navigator.geolocation.getCurrentPosition(
-          fix => { if (generation === current) fallbackPending = false; receive(fix); },
-          reason => { if (generation === current) fallbackPending = false; warn(reason); },
-          { enableHighAccuracy: false, maximumAge: 0, timeout: 6500 }
-        );
-      }
-      function fail(error) {
-        if (error.code === 1) warn(error);
-        else requestNetworkFix();
-      }
-      const options = { enableHighAccuracy: true, maximumAge: 5000, timeout: 12000 };
-      // Desktops can often obtain a network-assisted fix before the high-accuracy request finishes.
-      requestNetworkFix();
-      watch = navigator.geolocation.watchPosition(receive, fail, options);
-      function refresh() {
-        if (refreshPending || Date.now() - (recentFix?.timestamp ?? 0) < 10000) return;
-        refreshPending = true;
-        navigator.geolocation.getCurrentPosition(
-          fix => { if (generation === current) refreshPending = false; receive(fix); },
-          error => { if (generation === current) refreshPending = false; fail(error); },
-          { ...options, maximumAge: 0 }
-        );
-      }
-      refresh();
-      heartbeat = setInterval(refresh, 12000);
+      watch = geolocation.watchPosition(receive, error => {
+        if (generation !== current) return;
+        if (error.code === 1) {
+          stop();
+          setPosition(null);
+          setAccuracyStatus('');
+          onErrorRef.current('Allow location for HELLOW in your browser settings, then try again.');
+          return;
+        }
+        setAccuracyStatus('Waiting for a fresh GPS fix. Check Location Services and Precise Location.');
+        if (Date.now() - lastFallback < 45000) return;
+        lastFallback = Date.now();
+        geolocation.clearWatch(watch);
+        watch = undefined;
+        clearTimeout(retry);
+        geolocation.getCurrentPosition(fix => {
+          if (generation !== current) return;
+          // The fallback is discovery only, even if the browser reports a low uncertainty.
+          receive({ timestamp: fix.timestamp, coords: fix.coords, approximate: true });
+          start();
+        }, () => { if (generation === current) start(); },
+        { enableHighAccuracy: false, maximumAge: 0, timeout: 6500 });
+      }, locationOptions);
     }
+
     start();
     document.addEventListener('visibilitychange', start);
     return () => {
       stop();
       document.removeEventListener('visibilitychange', start);
     };
-  }, [enabled, requestVersion]);
-  return position;
+  }, [requestVersion]);
+  return { position, accuracyStatus };
 }
 
-// Stabilize only the visual marker. Presence and proximity still use the raw device fix.
 export function useMapMarkerPosition(position) {
+  const [accepted, setAccepted] = useState(null);
   const [marker, setMarker] = useState(null);
+  const displayed = useRef(null);
   useEffect(() => {
     const next = position?.coords;
-    setMarker(previous => {
-      if (!next || !previous) return next ?? null;
-      const movement = distanceMeters(previous, next);
-      const jitter = Math.min(7, Math.max(2, Math.min(previous.accuracy, next.accuracy) * 0.25));
-      if (movement < jitter && next.accuracy >= previous.accuracy * 0.7) return previous;
-      return next;
+    setAccepted(previous => {
+      if (!next) return null;
+      if (position.approximate || next.accuracy > PRECISE_ACCURACY_METERS) {
+        // A coarse initial fix can orient the map without moving an established pin.
+        return previous || (next.accuracy <= maximumAccuracy ? { latitude: next.latitude, longitude: next.longitude, accuracy: next.accuracy, approximate: true } : null);
+      }
+      if (!previous || previous.approximate
+        || distanceMeters(previous, next) >= 5) return next;
+      return previous;
     });
   }, [position]);
-  return marker;
+
+  useEffect(() => {
+    let frame;
+    const from = displayed.current;
+    function show(coords) {
+      displayed.current = coords;
+      setMarker(coords);
+    }
+    if (!accepted || !from || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      show(accepted);
+      return;
+    }
+    const started = performance.now();
+    const longitudeDelta = ((accepted.longitude - from.longitude + 540) % 360) - 180;
+    function animate(now) {
+      const fraction = Math.min(1, (now - started) / 800);
+      if (fraction === 1) {
+        show(accepted);
+        return;
+      }
+      const progress = fraction * fraction * (3 - 2 * fraction);
+      show({
+        latitude: from.latitude + (accepted.latitude - from.latitude) * progress,
+        longitude: ((from.longitude + longitudeDelta * progress + 540) % 360) - 180,
+      });
+      frame = requestAnimationFrame(animate);
+    }
+    frame = requestAnimationFrame(animate);
+    return () => cancelAnimationFrame(frame);
+  }, [accepted]);
+
+  return { accepted, marker };
 }
 
 export function useLiveAddress(enabled, position) {
@@ -189,7 +220,7 @@ export function useNearby(client, enabled, position) {
     let present = false;
 
     function send(args) {
-      const job = queue.current.catch(() => {}).then(() => withLocationTimeout(signal => client.rpc('hellow_nearby_profiles', args).abortSignal(signal)));
+      const job = queue.current.catch(() => {}).then(() => withLocationTimeout(signal => client.rpc('hellow_publish_device_location', args).abortSignal(signal)));
       queue.current = job.catch(() => {});
       return job;
     }
@@ -221,7 +252,7 @@ export function useNearby(client, enabled, position) {
       sentFix = fix;
       publishedAt = Date.now();
       try {
-        const { data, error } = await send({ p_lat: coords.latitude, p_lon: coords.longitude, p_accuracy: coords.accuracy });
+        const { data, error } = await send({ p_lat: coords.latitude, p_lon: coords.longitude, p_accuracy: coords.accuracy, p_fix_at: fix.approximate ? null : new Date(fix.timestamp).toISOString() });
         if (stopped || document.hidden || !present) return;
         if (error) throw error;
         setPeers(data || emptyPeers);

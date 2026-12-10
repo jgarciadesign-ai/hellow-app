@@ -1,4 +1,4 @@
-import { distanceMeters, NEARBY_RADIUS_METERS } from './liveMap.js';
+import { distanceMeters, NEARBY_RADIUS_METERS, PRECISE_ACCURACY_METERS } from './liveMap.js';
 
 export const REWARD_REACH_FEET = 25;
 const FEET_PER_METER = 3.28084;
@@ -7,7 +7,7 @@ const REWARD_FIX_MAX_AGE = 55000;
 export function rewardReach(target, fix, now = Date.now(), reachFeet = REWARD_REACH_FEET) {
   if (!target || !fix || !Number.isFinite(fix.timestamp) || now - fix.timestamp >= REWARD_FIX_MAX_AGE) return 'waiting';
   const { accuracy } = fix.coords;
-  if (!Number.isFinite(accuracy) || accuracy < 0 || accuracy > 120) return 'accuracy';
+  if (fix.approximate || !Number.isFinite(accuracy) || accuracy < 0 || accuracy > PRECISE_ACCURACY_METERS) return 'accuracy';
 
   // Give GPS drift a small allowance without treating its whole uncertainty circle as in range.
   const tolerance = Math.min(4, accuracy * 0.35);

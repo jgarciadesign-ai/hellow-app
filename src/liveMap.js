@@ -1,3 +1,4 @@
+export const PRECISE_ACCURACY_METERS = 20;
 const TILE_SIZE = 256;
 export const MAP_ZOOM = 18;
 const WORLD = TILE_SIZE * 2 ** MAP_ZOOM;

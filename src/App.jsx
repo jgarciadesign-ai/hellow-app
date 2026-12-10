@@ -196,10 +196,10 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   const [pannedCamera, setPannedCamera] = useState(null);
   const pannedCenter = pannedCamera?.center;
   const mapScale = pannedCamera?.scale ?? DEFAULT_LOCAL_MAP_SCALE;
-  const position = useLivePosition(true, setMapLocationError, locationRequest);
+  const { position, accuracyStatus } = useLivePosition(setMapLocationError, locationRequest);
   const { address: location, failed: addressFailed } = useLiveAddress(radarActive, position);
   const { peers: nearby, status: nearbyStatus, publishedPosition } = useNearby(client, radarActive, position);
-  const markerCoords = useMapMarkerPosition(position);
+  const { accepted: coords, marker: markerCoords } = useMapMarkerPosition(position);
   const peers = React.useMemo(() => nearby.map(member => ({
     id: member.id, username: member.username, name: member.display_name, venueSpot: member.profession,
     connectionsCount: member.connections_count,
@@ -208,7 +208,6 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
     icebreakers: member.icebreaker_prompt ? [{ title: member.icebreaker_title, prompt: member.icebreaker_prompt }] : [],
     photo: member.avatar_url, crop: member.avatar_crop, latitude: member.map_lat, longitude: member.map_lon
   })), [nearby, position]);
-  const coords = position?.coords;
   const sponsors = useSponsors(client, radarActive);
   const [selectedSponsor, setSelectedSponsor] = useState(null);
   const trackSponsor = React.useCallback(async (id, action) => {
@@ -225,8 +224,9 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
   const defaultMap = { latitude: 42.36, longitude: -71.06 };
   const daylight = useMapDaylight(coords || defaultMap);
   const ownMapPosition = coords ? project(coords.latitude, coords.longitude) : null;
-  const mapCenter = ownMapPosition ? pannedCenter || ownMapPosition : null;
-  const viewCoords = pannedCenter ? unproject(pannedCenter) : coords || defaultMap;
+  const followingCoords = markerCoords || coords;
+  const mapCenter = followingCoords ? pannedCenter || project(followingCoords.latitude, followingCoords.longitude) : null;
+  const viewCoords = pannedCenter ? unproject(pannedCenter) : followingCoords || defaultMap;
   const cameraCenter = mapCenter || pannedCenter || project(defaultMap.latitude, defaultMap.longitude);
   const cameraScale = mapCenter || pannedCamera ? mapScale : 1 / 64;
   const discovery = useNationwideDiscovery(client, activeTab === 'radar' && radarDisplayMode === 'map', cameraCenter, cameraScale, mapSize);
@@ -2504,8 +2504,8 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                         </section>}
                       </div>
                       {!mapCenter && <div className="absolute inset-x-5 top-44 z-[61] mx-auto flex w-fit max-w-[calc(100%-2.5rem)] items-center gap-2 rounded-xl bg-[#181825]/95 p-2 text-xs">
-                        <p role="status">{mapLocationError || 'Finding your location…'}</p>
-                        {mapLocationError && <button type="button" className="wood-glass-pill shrink-0 rounded-full px-3 py-2"
+                        <p role="status">{mapLocationError || accuracyStatus || 'Finding your location…'}</p>
+                        {(mapLocationError || accuracyStatus) && <button type="button" className="wood-glass-pill shrink-0 rounded-full px-3 py-2"
                           onClick={() => {
                             cancelAnimationFrame(recenterFrame.current);
                             setPannedCamera(null);
@@ -2699,9 +2699,9 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                           </button>
                         );
                       })}
-                      {radarActive && mapCenter && nearbyStatus !== 'Nearby is on' && (
+                      {mapCenter && (accuracyStatus || (radarActive && nearbyStatus !== 'Nearby is on')) && (
                         <p role="status" className="absolute inset-x-6 top-44 z-40 mx-auto w-fit max-w-[85%] rounded-xl bg-[#181825]/95 px-3 py-2 text-center text-xs text-white">
-                          {nearbyStatus}
+                          {accuracyStatus || nearbyStatus}
                         </p>
                       )}
 
