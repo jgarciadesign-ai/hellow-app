@@ -7,7 +7,9 @@ export function useLiveConversations(client, memberId, { onStarted, onEnded, onP
   const callbacks = useRef({ onStarted, onEnded, onPoints });
   useEffect(() => { callbacks.current = { onStarted, onEnded, onPoints }; }, [onStarted, onEnded, onPoints]);
   const action = useCallback(async (peerId, command, share = {}) => {
-    const { error } = await client.rpc('hellow_social_action', { p_peer: peerId, p_action: command, ...share });
+    const { error } = await (command === 'wave'
+      ? client.rpc('hellow_public_activity_wave', { p_peer: peerId })
+      : client.rpc('hellow_social_action', { p_peer: peerId, p_action: command, ...share }));
     if (error) throw error;
   }, [client]);
 
@@ -123,6 +125,8 @@ export function usePhoneShake(rooms, sendShake) {
   return { arm, desktop, listening: id => peerId === id && mode === 'motion' };
 }
 
+export const publicActivityDisclosure = "If you connect, your display names and profile photos appear in public HELLOW Activity. Your featured Icebreaker titles appear there when the conversation ends.";
+
 export function ConversationSteps({ room, listening, inviting, onWave, onEnableMotion, onShakeHands, onEnd, mapAction, handshakeFeet }) {
   const [confirming, setConfirming] = useState(false);
   async function confirmHandshake() {
@@ -152,6 +156,8 @@ export function ConversationSteps({ room, listening, inviting, onWave, onEnableM
   }
 
   return <div className="space-y-2">
+    {!room?.session_id && !(room?.waved && room?.waved_back) &&
+      <p className="text-xs text-white/75">{publicActivityDisclosure}</p>}
     {status && <p role="status" className="text-sm">{status}</p>}
     {(action || mapAction) && <div className="flex items-center justify-between gap-2">{action || <span />}{mapAction}</div>}
   </div>;

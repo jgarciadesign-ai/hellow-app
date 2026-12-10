@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Heart, MessageCircle, MoreHorizontal, Share2 } from 'lucide-react';
-import EncounterTopics from './EncounterTopics.jsx';
 
 const filters = { all: 'All', nearby: 'Nearby', connections: 'My Connections', mine: 'My Activity' };
 const dateFormat = new Intl.DateTimeFormat('en-US', { month: '2-digit', day: '2-digit', year: 'numeric', timeZone: 'UTC' });
@@ -15,11 +14,10 @@ function Participant({ person }) {
   </strong>;
 }
 
-function ActivityEntry({ entry, client, onAction, onChanged }) {
+function ActivityEntry({ entry, onAction, onChanged }) {
   const [comments, setComments] = useState(null);
   const [body, setBody] = useState('');
   const [options, setOptions] = useState(false);
-  const [topics, setTopics] = useState(false);
   const [hidden, setHidden] = useState(false);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -76,12 +74,9 @@ function ActivityEntry({ entry, client, onAction, onChanged }) {
       <button type="button" className="flex items-center gap-1 disabled:opacity-45" disabled={busy || !entry.published}
         onClick={() => void interact(share)}><Share2 className="size-4" /> Share Connection</button>
     </div>
-    {entry.own && entry.ended && !topics && <button type="button" className="text-xs font-medium text-[var(--accent-secondary)]"
-      onClick={() => setTopics(true)}>{entry.published ? 'Manage topics and privacy' : 'Add or review topics'}</button>}
-    {entry.own && entry.live && <p role="status" className="activity-live-status flex items-center gap-2 text-xs font-semibold">
+    {entry.live && <p role="status" className="activity-live-status flex items-center gap-2 text-xs font-semibold">
       <span className="activity-live-dot" aria-hidden="true" />Conversation in progress
     </p>}
-    {topics && <EncounterTopics client={client} entry={entry} onClose={() => setTopics(false)} onChanged={onChanged} />}
     {options && <button type="button" className="text-xs underline" onClick={() => setHidden(true)}>Hide from this view</button>}
     {commentsOpen && <div className="space-y-2 text-sm">
       {comments.map(comment => <div key={comment.id} className="border-l border-white/20 pl-2">
@@ -161,7 +156,7 @@ export default function ConversationActivity({ client }) {
     </div>
     {error && <p role="status" className="text-xs">{error}</p>}
     {!current?.rows.length && !error && <p className="text-sm text-white/75">{current ? linkedEntry ? 'This activity is unavailable.' : 'No activity yet.' : 'Loading activity…'}</p>}
-    <div>{current?.rows.map(entry => <ActivityEntry key={entry.id} entry={entry} client={client} onAction={onAction} onChanged={onChanged} />)}</div>
+    <div>{current?.rows.map(entry => <ActivityEntry key={entry.id} entry={entry} onAction={onAction} onChanged={onChanged} />)}</div>
     {current?.more && <button type="button" className="wood-glass-pill rounded-full px-4 py-2 text-sm"
       disabled={current.pageCount !== pageCount} onClick={() => setPageCount(pageCount + 1)}>Load more activity</button>}
   </section>;

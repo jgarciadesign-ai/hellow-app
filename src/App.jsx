@@ -14,7 +14,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { getRewardOdds, getSocialLevelInfo } from './progression.js';
 import ProfileSetup from './ProfileSetup.jsx';
 import { useLivePosition, useLiveAddress, useMapMarkerPosition, useNearby } from './liveLocation.js';
-import { ConversationSteps, PartyShare, useLiveConversations, usePhoneShake } from './LiveConversation.jsx';
+import { ConversationSteps, PartyShare, publicActivityDisclosure, useLiveConversations, usePhoneShake } from './LiveConversation.jsx';
 import { useMapDaylight } from './mapDaylight.js';
 import { generatePointsDrops, REWARD_REACH_FEET, rewardReach } from './mapRewards.js';
 import SocialIcebreakers from './SocialIcebreakers.jsx';
@@ -2375,12 +2375,9 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                                       </p>
                                     </div>
 
-                                    <button type="button" aria-label={`Wave to @${peer.username}`} onClick={event => {
+                                    <button type="button" aria-label={`Open @${peer.username} to wave`} onClick={event => {
                                       event.stopPropagation();
                                       setSelectedPeer(peer);
-                                      if (!activePeerIds.has(peer.id) && !rooms.some(row => row.peer_id === peer.id && row.waved)) {
-                                        void wave(peer, rooms.some(row => row.peer_id === peer.id && row.waved_back));
-                                      }
                                     }} className="w-10 h-10 rounded-full theme-cta-btn flex items-center justify-center shrink-0 shadow-md">
                                       <Hand className="w-4 h-4" />
                                     </button>
@@ -2771,11 +2768,11 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                     </div>
                   )}
 
-                  <div className="apple-glass-strong rounded-[26px] p-4 space-y-2.5">
+                  <div className="space-y-2.5 px-1">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <div className="mb-1 truncate text-[11px] font-semibold text-[var(--accent-secondary)]">@{username}</div>
-                        <h2 className="font-editorial truncate text-3xl font-bold leading-none text-white">{displayName}</h2>
+                        <h2 className="font-editorial break-words text-3xl font-bold leading-tight text-white">{displayName}</h2>
                       </div>
                       <LevelBadge level={userLevel} />
                     </div>
@@ -2838,13 +2835,30 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                             </span>
                             <div className="flex items-center gap-1.5">
                               {card.isCustom && card.active && featuredIcebreaker?.card_id !== card.id && <button type="button" className="wood-glass-pill-inner rounded-full px-2 py-1 text-[10px]" onClick={() => void setNearbyIcebreaker(card)}>Feature this</button>}
+                            </div>
+                          </div>
+
+                          {pendingDeleteCard === card.id && <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <span>Delete this icebreaker?</span>
+                            <button type="button" disabled={cardAction} onClick={() => void changeIcebreaker(card, true)} className="theme-crimson-pill rounded-full px-3 py-1">Delete icebreaker</button>
+                            <button type="button" disabled={cardAction} onClick={() => setPendingDeleteCard(null)} className="wood-glass-pill rounded-full px-3 py-1">Cancel</button>
+                          </div>}
+                          {card.title && (
+                            <h4 className="font-editorial text-base text-white leading-snug">
+                              {card.title}
+                            </h4>
+                          )}
+
+                          <div className="flex items-baseline justify-between gap-2">
+                            <p className="min-w-0 break-words text-xs leading-relaxed text-[var(--accent-secondary)]">{card.prompt}</p>
+                            <div className="flex shrink-0 items-center gap-1.5">
                               <button
                                 type="button"
                                 onClick={() => {
                                   void changeIcebreaker(card);
                                 }}
                                 disabled={cardAction}
-                                className="px-2.5 py-0.5 rounded-full wood-glass-pill-inner text-[10px] font-semibold text-white cursor-pointer"
+                                className={`px-2.5 py-0.5 rounded-full ${card.active ? 'bg-[#6366FF] border-0' : 'wood-glass-pill-inner'} text-[10px] font-semibold text-white cursor-pointer`}
                               >
                                 {card.active ? 'Visible' : 'Hidden'}
                               </button>
@@ -2861,26 +2875,6 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                               </button>
                             </div>
                           </div>
-
-                          {pendingDeleteCard === card.id && <div className="flex flex-wrap items-center gap-2 text-xs">
-                            <span>Delete this icebreaker?</span>
-                            <button type="button" disabled={cardAction} onClick={() => void changeIcebreaker(card, true)} className="theme-crimson-pill rounded-full px-3 py-1">Delete icebreaker</button>
-                            <button type="button" disabled={cardAction} onClick={() => setPendingDeleteCard(null)} className="wood-glass-pill rounded-full px-3 py-1">Cancel</button>
-                          </div>}
-                          {card.title && (
-                            <h4 className="font-editorial text-base text-white leading-snug">
-                              {card.title}
-                            </h4>
-                          )}
-
-                          <p className="text-xs text-white/95 leading-relaxed">{card.prompt}</p>
-                          {card.active && featuredIcebreaker?.card_id !== card.id && <ToggleSwitch
-                            label="Share in conversation picker" checked={Boolean(card.conversationVisible)}
-                            onChange={async value => {
-                              const { error } = await client.from('icebreaker_cards').update({ conversation_visible: value }).eq('id', card.id).eq('user_id', profile.id);
-                              if (error) triggerToast('Could not update Icebreaker sharing.');
-                              else setMyCards(current => current.map(item => item.id === card.id ? { ...item, conversationVisible: value } : item));
-                            }} />}
                         </div>
                       ))}
                     </div>
@@ -3476,7 +3470,7 @@ export default function App({ profile, client, onSaveAccount, onManageAccount, o
                   <button type="button" aria-label="Close wave alert" onClick={closeWave} className="wood-glass-pill grid size-9 shrink-0 place-items-center rounded-full"><X className="size-4" /></button>
                 </div>
                 {incomingWave
-                  ? <button type="button" disabled={wavePending} className="theme-cta-btn w-full rounded-full px-4 py-3 text-sm font-semibold" onClick={() => void wave(wavePeer, true)}>Wave back</button>
+                  ? <><p className="text-xs text-white/75">{publicActivityDisclosure}</p><button type="button" disabled={wavePending} className="theme-cta-btn w-full rounded-full px-4 py-3 text-sm font-semibold" onClick={() => void wave(wavePeer, true)}>Wave back</button></>
                   : <p role="status" className="text-sm text-white/75">Waiting for {wavePeer.name} to wave back.</p>}
               </section>
             </div>
